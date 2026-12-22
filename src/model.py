@@ -68,6 +68,21 @@ def walk_forward(panel, adj=None, kospi=None, min_train_years=3, step=4, horizon
     return pd.DataFrame(rows), (pd.concat(preds) if preds else pd.DataFrame())
 
 
+def zone_stats(preds):
+    """확률 순위를 다섯 구간(하위 20%부터 상위 20%)으로 나눠, 과거 검증에서 각 구간 종목의 실제 성적."""
+    p = preds.copy()
+    p["pct"] = p.groupby("date")["prob"].rank(pct=True)
+    p["zone"] = np.minimum(4, (p["pct"] * 5).astype(int))
+    p["vs_avg"] = p["fwd"] - p.groupby("date")["fwd"].transform("mean")  # 전체 종목 평균 대비
+    out = []
+    for z in range(5):
+        g = p[p["zone"] == z]
+        out.append({"hit": round(float((g["excess"] > 0).mean()) * 100, 1),
+                    "ex": round(float(g["vs_avg"].mean()) * 100, 2),
+                    "up": round(float((g["fwd"] > 0).mean()) * 100, 1)})
+    return out
+
+
 def year_report(t, y, adj=None, kospi=None, step=4, horizon=HORIZON):
     """한 해 성적: 맞힌 비율, 상위 10% 종목의 초과수익,
     4주마다 상위 30종목으로 갈아탔을 때의 실제 누적 수익 (보유 기간이 겹치거나 비지 않게 날짜 사이로 계산)."""

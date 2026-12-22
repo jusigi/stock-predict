@@ -79,6 +79,18 @@ th{color:#6b7280;font-weight:600;font-size:12px}td:first-child,th:first-child{te
 .tabs>input:checked+label{background:#4f46e5;color:#fff}.tabs>input:focus-visible+label{outline:2px solid #4f46e5;outline-offset:2px}
 .tabs .pane{display:none}.tabs>input:nth-of-type(1):checked~.pw,.tabs>input:nth-of-type(2):checked~.pm{display:block}
 .rr{display:flex;justify-content:space-between;gap:10px;padding:7px 0;border-bottom:1px solid #eef0f3;font-size:14px}
+.gg{margin-top:14px;padding:12px;border-radius:12px;background:#f8f9fb}
+.ggh{display:flex;flex-wrap:wrap;justify-content:space-between;gap:4px 10px;font-size:14px}
+.zc{padding:2px 8px;border-radius:999px;color:#fff;font-size:13px}.z0{background:#1d4ed8}.z1{background:#60a5fa}.z2{background:#9ca3af}.z3{background:#f87171}.z4{background:#dc2626}
+.gbar{position:relative;display:flex;height:16px;border-radius:8px;overflow:visible;margin:12px 0 4px}
+.gbar i{flex:1;display:block}.gbar .s0{background:#1d4ed8;border-radius:8px 0 0 8px}.gbar .s1{background:#93c5fd}.gbar .s2{background:#e5e7eb}.gbar .s3{background:#fca5a5}.gbar .s4{background:#dc2626;border-radius:0 8px 8px 0}
+.gpin{position:absolute;top:-6px;width:6px;height:28px;margin-left:-3px;background:#111;border-radius:3px;border:2px solid #fff;box-sizing:content-box}
+.glab{display:flex;justify-content:space-between;font-size:12px;color:#6b7280;margin-bottom:6px}
+.rb{padding:6px 0}.rbt{display:flex;justify-content:space-between;gap:10px;font-size:14px}
+.rbb{position:relative;height:10px;background:#f1f2f5;border-radius:5px;margin-top:5px}
+.rbb::after{content:"";position:absolute;left:50%;top:-3px;bottom:-3px;width:2px;background:#9ca3af}
+.rbb i{position:absolute;top:0;bottom:0;border-radius:5px}.bu{background:#dc2626}.bd{background:#2563eb}
+.note{font-size:12.5px;color:#92400e;background:#fffbeb;border-radius:8px;padding:8px 10px;margin:8px 0 0}
 .warn{font-size:12.5px;color:#6b7280}
 .scroll{overflow-x:auto}
 """
@@ -96,10 +108,20 @@ function find(v){v=norm(v);if(!v)return[];
  a.sort((x,y)=>(norm(x.n)===v||x.t===v?-1:0)-(norm(y.n)===v||y.t===v?-1:0)||(y.in-x.in)||(x.n.length-y.n.length));
  return a.slice(0,8);}
 function chips(l,neg){return l.length?l.map(x=>'<span class="chip'+(neg?' neg':'')+'">'+esc(x)+'</span>').join(''):'<span class="sub">뚜렷한 항목 없음</span>';}
-function rl(l,up){if(!l||!l.length)return '<div class="sub">뚜렷한 요인 없음</div>';
- return l.map(x=>'<div class="rr"><span>'+esc(x[0])+(x[1]==null?'':' <span class="code">'+(x[1]<=50?'상위 '+Math.max(1,x[1]):'하위 '+Math.max(1,100-x[1]))+'%</span>')+'</span><b class="'+(up?'up':'dn')+'">'+(up?'+':'')+x[2]+'%p</b></div>').join('');}
+const ZN=['매우 약함','약함','중립','강함','매우 강함'];
+function gauge(t,p,k,key){const pos=100*(1-(k-0.5)/D.total);const z=Math.min(4,Math.floor(pos/20));
+ const st=(D.z[key]||[])[z];
+ return '<div class="gg"><div class="ggh"><span>'+t+' 신호 <b class="zc z'+z+'">'+ZN[z]+'</b></span><span>시장을 이길 확률 <b>'+p+'%</b> · '+k.toLocaleString()+'위</span></div>'
+ +'<div class="gbar"><i class="s0"></i><i class="s1"></i><i class="s2"></i><i class="s3"></i><i class="s4"></i><span class="gpin" style="left:'+pos.toFixed(1)+'%"></span></div>'
+ +'<div class="glab"><span>약함</span><span>중립</span><span>강함</span></div>'
+ +(st?'<div class="sub">과거 이 구간 종목: 시장을 이긴 비율 <b>'+st.hit+'%</b> · 전체 평균 대비 <b class="'+(st.ex>=0?'up':'dn')+'">'+(st.ex>=0?'+':'')+st.ex+'%p</b> · 실제로 오른 비율 '+st.up+'%</div>':'')+'</div>';}
+function rl(l,up,mx){if(!l||!l.length)return '<div class="sub">뚜렷한 요인 없음</div>';
+ return l.map(x=>{const w=Math.min(50,50*Math.abs(x[2])/mx);
+  return '<div class="rb"><div class="rbt"><span>'+esc(x[0])+(x[1]==null?'':' <span class="code">'+(x[1]<=50?'상위 '+Math.max(1,x[1]):'하위 '+Math.max(1,100-x[1]))+'%</span>')+'</span><b class="'+(up?'up':'dn')+'">'+(up?'+':'')+x[2]+'%p</b></div>'
+  +'<div class="rbb"><i class="'+(up?'bu':'bd')+'" style="'+(up?'left:50%':'right:50%')+';width:'+w.toFixed(1)+'%"></i></div></div>';}).join('');}
 function reasons(r){if(!r.r||!r.r.m)return '';
- const blk=(k,t)=>'<div class="pane p'+k+'"><div class="k" style="margin:8px 0 4px">확률을 올린 요인</div>'+rl(r.r[k].u,1)+'<div class="k" style="margin:10px 0 4px">확률을 내린 요인</div>'+rl(r.r[k].d,0)+'</div>';
+ const blk=(k,t)=>{const all=r.r[k].u.concat(r.r[k].d);const mx=Math.max(1,...all.map(x=>Math.abs(x[2])));
+  return '<div class="pane p'+k+'"><div class="k" style="margin:8px 0 4px">확률을 올린 요인 (오른쪽)</div>'+rl(r.r[k].u,1,mx)+'<div class="k" style="margin:12px 0 4px">확률을 내린 요인 (왼쪽)</div>'+rl(r.r[k].d,0,mx)+'</div>';};
  return '<h2 style="margin-top:16px">확률 판단 근거</h2><div class="tabs"><input type="radio" name="rp" id="rw"><label for="rw">1주</label><input type="radio" name="rp" id="rm" checked><label for="rm">1개월</label>'
  +blk('w')+blk('m')+'</div><p class="sub" style="margin-top:6px">수치는 각 요인이 확률을 대략 몇 %p 올리거나 내렸는지입니다. 상위·하위 몇 %는 그 지표 값이 전체 종목 중 어디쯤인지입니다.</p>';}
 function show(r){sug.innerHTML='';q.value=r.n;
@@ -108,10 +130,8 @@ function show(r){sug.innerHTML='';q.value=r.n;
  const f=D.fn.map((k,j)=>[k,r.f[j]]).filter(x=>x[1]!=null).map(([k,v])=>'<div>'+esc(k)+'</div><div class="fb"><i style="width:'+v+'%"></i></div><div style="text-align:right">'+v+'</div>').join('');
  const ax=['기본','기술','수급심리'].map((n,i)=>'<div><div class="k">'+n+'</div><div class="v">'+(r.a[i]==null?'-':r.a[i])+'</div></div>').join('');
  res.innerHTML='<h2 style="margin-top:14px">'+esc(r.n)+' <span class="code">'+esc(r.t)+' · '+r.c.toLocaleString()+'원</span></h2>'
- +'<div class="grid" style="margin-top:6px">'
- +(r.pw==null?'':'<div><div class="k">1주 뒤 시장을 이길 확률</div><div class="big">'+r.pw+'%</div><div class="sub">'+r.kw.toLocaleString()+'위 (상위 '+Math.round(100*r.kw/D.total)+'%)</div></div>')
- +'<div><div class="k">1개월 뒤 시장을 이길 확률</div><div class="big">'+r.p+'%</div><div class="sub">'+r.k.toLocaleString()+'위 (상위 '+pct+'%)</div></div></div>'
- +'<div class="sub" style="margin-top:4px">분석 대상 '+D.total.toLocaleString()+'종목 기준</div>'
+ +(r.pw==null?'':gauge('1주 뒤',r.pw,r.kw,'w'))+gauge('1개월 뒤',r.p,r.k,'m')
+ +'<p class="sub" style="margin-top:6px">막대는 분석 대상 '+D.total.toLocaleString()+'종목 중 모델 신호가 어디쯤인지입니다. 아래 숫자는 10년 검증에서 같은 구간에 있던 종목들의 실제 성적입니다.</p><p class="note">이 자료는 과거 통계로 만든 참고용 자료이며 매수·매도 권유가 아닙니다. 투자 판단과 그 책임은 투자자 본인에게 있습니다.</p>'
  +'<div class="grid" style="grid-template-columns:repeat(3,minmax(0,1fr));margin-top:12px">'+ax+'</div>'
  +reasons(r)
  +'<details style="margin-top:14px"><summary>지표별 순위 보기 (전체 종목 중 위치, 100이 가장 높음)</summary><div class="fl">'+f+'</div></details>';}
@@ -189,7 +209,7 @@ def search_data(res, names):
     return {"rows": rows, "others": others, "total": len(rows), "fn": [NAMES[c] for c in feats]}
 
 
-def build_page(res, wf, names, mkt_w, past_checks, progress=100.0, demo=False, wfw=None):
+def build_page(res, wf, names, mkt_w, past_checks, progress=100.0, demo=False, wfw=None, zones=None):
     now = res["now"].copy()
     now["이름"] = now["ticker"].map(names).fillna(now["ticker"])
     d = res["date"]
@@ -264,6 +284,7 @@ def build_page(res, wf, names, mkt_w, past_checks, progress=100.0, demo=False, w
 
     pin = 0 if t is None else t
     sd = search_data(res, names)
+    sd["z"] = zones or {}
     sd_json = json.dumps(sd, ensure_ascii=False, separators=(",", ":")).replace("</", "<\\/")
     updated = datetime.now(KST).strftime("%Y.%m.%d %H:%M")
     return f"""<!DOCTYPE html><html lang="ko"><head><meta charset="utf-8">

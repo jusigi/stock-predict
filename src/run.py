@@ -52,14 +52,22 @@ def main():
     # 검증은 오래 걸리므로 일주일에 한 번(월요일) 또는 결과가 없을 때만 다시 한다
     redo = demo or not os.path.exists(wf_path) or pd.Timestamp.now(tz="Asia/Seoul").weekday() == 0 \
         or "--full" in sys.argv or "평균초과" not in open(wf_path, encoding="utf-8").readline().replace("월평균초과", "")
+    q_path = os.path.join(config.DATA, "zones.json")
+    redo = redo or not os.path.exists(q_path)
+    zones = {}
     if redo:
-        wf, _ = model.walk_forward(panel, adj, mkt["kospi"])
+        wf, preds_m = model.walk_forward(panel, adj, mkt["kospi"])
         wf.to_csv(wf_path, index=False)
+        zones["m"] = model.zone_stats(preds_m)
     wf = pd.read_csv(wf_path, dtype={"연도": str})
     wfw_path = os.path.join(config.DATA, "walk_forward_week.csv")
     if redo or not os.path.exists(wfw_path):
-        wfw, _ = model.walk_forward(model.week_view(panel), adj, mkt["kospi"], step=1, horizon=5, gap=2)
+        wfw, preds_w = model.walk_forward(model.week_view(panel), adj, mkt["kospi"], step=1, horizon=5, gap=2)
         wfw.to_csv(wfw_path, index=False)
+        zones["w"] = model.zone_stats(preds_w)
+    if zones:
+        json.dump(zones, open(q_path, "w", encoding="utf-8"), ensure_ascii=False)
+    res_zones = json.load(open(q_path, encoding="utf-8")) if os.path.exists(q_path) else {}
     wfw = pd.read_csv(wfw_path, dtype={"연도": str})
 
     res = model.predict_latest(panel, mkt_w)
@@ -82,7 +90,7 @@ def main():
         top = p.nlargest(config.TOP_N, "prob")
         checks.append({"date": d, "top": top["ret"].mean(), "mkt": med, "hit": (top["ret"] > med).mean()})
 
-    page = report.build_page(res, wf, names, mkt_w, checks, progress, demo, wfw)
+    page = report.build_page(res, wf, names, mkt_w, checks, progress, demo, wfw, res_zones)
     report.save(page, res, names)
     print("완료:", os.path.join(config.DOCS, "index.html"))
 
