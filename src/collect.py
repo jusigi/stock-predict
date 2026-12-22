@@ -39,6 +39,27 @@ def retry(fn, *a, tries=4, **k):
     return None
 
 
+_last_cp = [0.0]
+
+
+def checkpoint(msg, force=False):
+    """깃허브에서 실행 중이면 20분마다 중간 결과와 실행 기록을 저장소에 올린다."""
+    if not os.environ.get("GITHUB_ACTIONS"):
+        return
+    if not force and time.time() - _last_cp[0] < 1200:
+        return
+    _last_cp[0] = time.time()
+    import subprocess
+    cmds = [["git", "config", "user.name", "주가예측봇"],
+            ["git", "config", "user.email", "actions@users.noreply.github.com"],
+            ["git", "add", "-A", "data", "docs"],
+            ["git", "commit", "-qm", f"진행 중: {msg}"],
+            ["git", "pull", "-q", "--rebase", "-X", "ours", "origin", "main"],
+            ["git", "push", "-q"]]
+    for c in cmds:
+        subprocess.run(c, cwd=os.path.dirname(DATA), capture_output=True)
+
+
 def load_state():
     if os.path.exists(STATE):
         with open(STATE, encoding="utf-8") as f:
@@ -159,6 +180,7 @@ def collect_daily(stock, days, state):
             state["daily_done"] = sorted(done)
             save_state(state)
             log(f"  일별 {i + 1}/{len(todo)} 저장 ({d})")
+            checkpoint(f"일별 {i + 1}/{len(todo)}")
     if buf:
         append_year_file(os.path.join(DATA, "daily"), pd.concat(buf))
         state["daily_done"] = sorted(done)
@@ -221,6 +243,7 @@ def collect_weekly(stock, wdays, state):
             state["names"] = names
             save_state(state)
             log(f"  주별 {i + 1}/{len(todo)} 저장 ({d})")
+            checkpoint(f"주별 {i + 1}/{len(todo)}")
     if buf:
         append_year_file(os.path.join(DATA, "weekly"), pd.concat(buf))
         state["weekly_done"] = sorted(done)
@@ -236,6 +259,7 @@ def main():
         from pykrx.website.comm.auth import get_auth_session
         if get_auth_session() is None:
             raise SystemExit("거래소 로그인 실패: 금고의 KRX_ID·KRX_PW를 확인하세요")
+        log("거래소 로그인 확인")
     except ImportError:
         pass
     state = load_state()
@@ -245,6 +269,7 @@ def main():
     if len(days) < 100:
         raise SystemExit("거래일 자료를 받지 못했습니다 — 거래소 접속을 확인하세요")
     log(f"거래일 {len(days)}일 ({days[0]} ~ {days[-1]})")
+    checkpoint("로그인·거래일 확인 완료", force=True)
     collect_market(stock, bond, start, end)
     collect_daily(stock, days, state)
     collect_weekly(stock, week_last_days(days), state)
