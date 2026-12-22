@@ -4,13 +4,16 @@ on:
   schedule:
     - cron: "40 7 * * 1-5"   # 평일 오후 4시 40분(한국 시간) — 장 마감 뒤
   workflow_dispatch:          # 필요할 때 직접 실행 버튼
+  push:                       # 프로그램을 고쳐 올리면 바로 다시 실행
+    branches: [main]
+    paths: ["src/**", ".github/workflows/**", "requirements.txt"]
 
 permissions:
   contents: write
 
 concurrency:
   group: daily
-  cancel-in-progress: false
+  cancel-in-progress: true
 
 jobs:
   run:
@@ -28,12 +31,17 @@ jobs:
           KRX_ID: ${{ secrets.KRX_ID }}
           KRX_PW: ${{ secrets.KRX_PW }}
           TZ: Asia/Seoul
-        run: python src/run.py
+          PYTHONUNBUFFERED: "1"
+        run: |
+          set -o pipefail
+          mkdir -p docs
+          python src/run.py 2>&1 | python src/mask.py | tee docs/run_log.txt
       - name: 결과 저장
         if: always()
         run: |
           git config user.name "주가예측봇"
           git config user.email "actions@users.noreply.github.com"
           git add -A data docs
-          git commit -m "자동 갱신 $(TZ=Asia/Seoul date +%Y-%m-%d)" || echo "바뀐 것 없음"
+          git commit -m "자동 갱신 $(TZ=Asia/Seoul date +%Y-%m-%d_%H%M)" || echo "바뀐 것 없음"
+          git pull --rebase -X ours origin main || true
           git push
