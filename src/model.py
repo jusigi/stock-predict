@@ -38,7 +38,7 @@ def auc(y, s):
     return (r[pos].sum() - n1 * (n1 + 1) / 2) / (n1 * n0)
 
 
-def walk_forward(panel, min_train_years=3):
+def walk_forward(panel, adj=None, kospi=None, min_train_years=3):
     """연도별 전진 검증. 결과: 연도별 성적표와 모든 예측값."""
     lab = panel[panel["label"].notna()].copy()
     lab["year"] = lab["date"].str[:4]
@@ -56,23 +56,33 @@ def walk_forward(panel, min_train_years=3):
         t = test.copy()
         t["prob"] = mdl.predict(t[FEATS])
         preds.append(t[["date", "ticker", "prob", "fwd", "excess", "label"]])
-        rows.append(year_report(t, y))
+        rows.append(year_report(t, y, adj, kospi))
     return pd.DataFrame(rows), (pd.concat(preds) if preds else pd.DataFrame())
 
 
-def year_report(t, y):
-    """한 해 성적: 맞힌 비율, 상위 10% 종목의 초과수익, 4주마다 상위 30종목 매수 시 수익."""
+def year_report(t, y, adj=None, kospi=None):
+    """한 해 성적: 맞힌 비율, 상위 10% 종목의 초과수익,
+    4주마다 상위 30종목으로 갈아탔을 때의 실제 누적 수익 (보유 기간이 겹치거나 비지 않게 날짜 사이로 계산)."""
     t = t.copy()
     t["dec"] = t.groupby("date")["prob"].rank(pct=True)
     top = t[t["dec"] > 0.9]
     hit = (top["excess"] > 0).mean()
-    # 겹치지 않게 4주(≈20거래일)마다 상위 30종목을 같은 금액으로 샀다고 가정
     ds = sorted(t["date"].unique())[::4]
-    port, mkt = [], []
-    for d in ds:
+    port, mkt, kos = [], [], []
+    days = list(adj.index) if adj is not None else []
+    for i, d in enumerate(ds):
         g = t[t["date"] == d]
-        port.append(g.nlargest(30, "prob")["fwd"].mean() - COST)
-        mkt.append(g["fwd"].median())
+        if adj is not None and d in days:
+            nxt = ds[i + 1] if i + 1 < len(ds) else days[min(len(days) - 1, days.index(d) + HORIZON)]
+            seg = adj.loc[d:nxt].ffill()
+            r = (seg.iloc[-1] / seg.iloc[0] - 1)
+            port.append(r.reindex(g.nlargest(30, "prob")["ticker"]).fillna(0).mean() - COST)
+            mkt.append(r.reindex(g["ticker"]).fillna(0).mean())
+            if kospi is not None:
+                kos.append(kospi[nxt] / kospi[d] - 1)
+        else:
+            port.append(g.nlargest(30, "prob")["fwd"].mean() - COST)
+            mkt.append(g["fwd"].mean())
     port, mkt = np.array(port), np.array(mkt)
     return {
         "연도": y,
@@ -80,7 +90,8 @@ def year_report(t, y):
         "상위10%_시장이긴비율": round(hit, 3),
         "상위10%_월평균초과": round(top["excess"].mean(), 4),
         "상위30_연수익": round(np.prod(1 + port) - 1, 4),
-        "시장중간값_연수익": round(np.prod(1 + mkt) - 1, 4),
+        "전체평균_연수익": round(np.prod(1 + mkt) - 1, 4),
+        "코스피_연수익": round(np.prod(1 + np.array(kos)) - 1, 4) if kos else np.nan,
     }
 
 

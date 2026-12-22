@@ -119,13 +119,14 @@ def build_page(res, wf, names, mkt_w, past_checks, progress=100.0, demo=False):
             wf_rows += (f"<tr><td>{r['연도']}</td><td>{r['구분력']:.2f}</td><td>{r['상위10%_시장이긴비율'] * 100:.0f}%</td>"
                         f"<td class='{cls(r['상위10%_월평균초과'])}'>{fmt_pct(r['상위10%_월평균초과'])}</td>"
                         f"<td class='{cls(r['상위30_연수익'])}'>{fmt_pct(r['상위30_연수익'], 0)}</td>"
-                        f"<td class='{cls(r['시장중간값_연수익'])}'>{fmt_pct(r['시장중간값_연수익'], 0)}</td></tr>")
+                        f"<td class='{cls(r['전체평균_연수익'])}'>{fmt_pct(r['전체평균_연수익'], 0)}</td>"
+                        f"<td class='{cls(r['코스피_연수익'])}'>{fmt_pct(r['코스피_연수익'], 0)}</td></tr>")
         avg_auc = wf["구분력"].mean()
         avg_hit = wf["상위10%_시장이긴비율"].mean()
-        beat = (wf["상위30_연수익"] > wf["시장중간값_연수익"]).sum()
+        beat = (wf["상위30_연수익"] > wf["전체평균_연수익"]).sum()
         wf_sum = (f"<p class='sub'>평균 구분력 {avg_auc:.2f} (0.5면 동전 던지기 수준), "
                   f"상위 10% 종목이 시장을 이긴 비율 평균 {avg_hit * 100:.0f}%, "
-                  f"{len(wf)}년 중 {beat}년 시장보다 나았음 (수수료·세금 0.3% 반영)</p>")
+                  f"{len(wf)}년 중 {beat}년 전체 종목 평균보다 나았음 (수수료·세금 0.3% 반영)</p>")
     else:
         wf_sum = "<p class='sub'>검증할 만큼 자료가 쌓이면 표시됩니다.</p>"
 
@@ -185,8 +186,8 @@ def build_page(res, wf, names, mkt_w, past_checks, progress=100.0, demo=False):
 <div class="card"><h2>지난 예측 확인</h2>{pc}</div>
 
 <div class="card"><h2>10년 역추적 검증</h2>
-<p class="sub">해마다 그 이전 자료로만 학습하고 그 해를 맞혀 본 결과입니다(미래 정보 사용 없음). 승률·월초과는 확률 상위 10% 종목 기준, 상위30·시장은 한 해 누적 수익입니다.</p>{wf_sum}
-<div class="scroll"><table><tr><th>연도</th><th>구분력</th><th>승률</th><th>월초과</th><th>상위30</th><th>시장</th></tr>{wf_rows}</table></div></div>
+<p class="sub">해마다 그 이전 자료로만 학습하고 그 해를 맞혀 본 결과입니다(미래 정보 사용 없음). 승률·월초과는 확률 상위 10% 종목 기준, 상위30·전체평균·코스피는 4주마다 갈아탔을 때의 한 해 누적 수익입니다.</p>{wf_sum}
+<div class="scroll"><table><tr><th>연도</th><th>구분력</th><th>승률</th><th>월초과</th><th>상위30</th><th>전체평균</th><th>코스피</th></tr>{wf_rows}</table></div></div>
 
 <p class="warn">이 화면은 과거 자료의 통계로 만든 참고 자료이며 투자 권유가 아닙니다. 갑작스러운 사건은 예측할 수 없고, 과거에 통한 조건이 앞으로도 통한다는 보장은 없습니다. 투자 판단과 책임은 본인에게 있습니다.</p>
 </main></body></html>"""

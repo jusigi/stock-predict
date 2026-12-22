@@ -51,9 +51,9 @@ def main():
     wf_path = os.path.join(config.DATA, "walk_forward.csv")
     # 검증은 오래 걸리므로 일주일에 한 번(월요일) 또는 결과가 없을 때만 다시 한다
     redo = demo or not os.path.exists(wf_path) or pd.Timestamp.now(tz="Asia/Seoul").weekday() == 0 \
-        or "--full" in sys.argv
+        or "--full" in sys.argv or "코스피_연수익" not in open(wf_path, encoding="utf-8").readline()
     if redo:
-        wf, _ = model.walk_forward(panel)
+        wf, _ = model.walk_forward(panel, adj, mkt["kospi"])
         wf.to_csv(wf_path, index=False)
     wf = pd.read_csv(wf_path, dtype={"연도": str})
 
