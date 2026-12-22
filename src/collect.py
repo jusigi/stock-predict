@@ -232,10 +232,18 @@ def main():
     from pykrx import bond, stock
 
     os.makedirs(DATA, exist_ok=True)
+    try:  # 로그인부터 확인 — 실패하면 몇 시간 헛돌지 않게 바로 멈춘다
+        from pykrx.website.comm.auth import get_auth_session
+        if get_auth_session() is None:
+            raise SystemExit("거래소 로그인 실패: 금고의 KRX_ID·KRX_PW를 확인하세요")
+    except ImportError:
+        pass
     state = load_state()
     end = datetime.now().strftime("%Y%m%d")
     start = (datetime.now() - timedelta(days=365 * YEARS + 400)).strftime("%Y%m%d")  # 지표 계산용 1년 여유
     days = business_days(stock, start, end)
+    if len(days) < 100:
+        raise SystemExit("거래일 자료를 받지 못했습니다 — 거래소 접속을 확인하세요")
     log(f"거래일 {len(days)}일 ({days[0]} ~ {days[-1]})")
     collect_market(stock, bond, start, end)
     collect_daily(stock, days, state)
