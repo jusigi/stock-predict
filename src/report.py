@@ -67,8 +67,47 @@ th{color:#6b7280;font-weight:600;font-size:12px}td:first-child,th:first-child{te
 .mini{display:inline-block;width:46px;height:6px;background:#e5e7eb;border-radius:3px;vertical-align:middle}
 .mini i{display:block;height:100%;border-radius:3px;background:#4f46e5}
 .sc{display:inline-block;min-width:34px;text-align:center;padding:3px 0;border-radius:6px;font-weight:600}
+#q{width:100%;font-size:16px;padding:12px 14px;border:1.5px solid #c7cbd4;border-radius:10px;outline:none}
+#q:focus{border-color:#4f46e5}
+#sug button{display:block;width:100%;text-align:left;background:none;border:0;border-bottom:1px solid #eef0f3;padding:11px 4px;font-size:15px;cursor:pointer}
+#sug button span{color:#9ca3af;font-size:12px;margin-left:6px}
+.big{font-size:34px;font-weight:800;margin:4px 0}
+.fl{display:grid;grid-template-columns:minmax(0,1fr) 120px 36px;gap:6px 8px;align-items:center;font-size:13.5px;margin-top:8px}
+.fb{height:8px;background:#e5e7eb;border-radius:4px}.fb i{display:block;height:100%;border-radius:4px;background:#4f46e5}
 .warn{font-size:12.5px;color:#6b7280}
 .scroll{overflow-x:auto}
+"""
+
+
+SEARCH_JS = r"""
+{
+const D=JSON.parse(document.getElementById('sd').textContent);
+const q=document.getElementById('q'),sug=document.getElementById('sug'),res=document.getElementById('res');
+const all=D.rows.map(r=>({...r,in:true})).concat(D.others.map(o=>({...o,in:false})));
+const esc=s=>String(s).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const norm=s=>String(s).toLowerCase().replace(/\s/g,'');
+function find(v){v=norm(v);if(!v)return[];
+ const a=all.filter(r=>norm(r.n).includes(v)||r.t.includes(v));
+ a.sort((x,y)=>(norm(x.n)===v||x.t===v?-1:0)-(norm(y.n)===v||y.t===v?-1:0)||(y.in-x.in)||(x.n.length-y.n.length));
+ return a.slice(0,8);}
+function chips(l,neg){return l.length?l.map(x=>'<span class="chip'+(neg?' neg':'')+'">'+esc(x)+'</span>').join(''):'<span class="sub">뚜렷한 항목 없음</span>';}
+function show(r){sug.innerHTML='';q.value=r.n;
+ if(!r.in){res.innerHTML='<h2 style="margin-top:14px">'+esc(r.n)+' <span class="code">'+esc(r.t)+'</span></h2><p class="sub">이번 주 분석 대상이 아닙니다. 거래대금(최근 20일 평균 5억 원), 주가(1,000원), 시가총액(300억 원) 기준에 못 미치거나 우선주·거래정지 종목은 예측하지 않습니다.</p>';return;}
+ const pct=Math.round(100*r.k/D.total);
+ const f=D.fn.map((k,j)=>[k,r.f[j]]).filter(x=>x[1]!=null).map(([k,v])=>'<div>'+esc(k)+'</div><div class="fb"><i style="width:'+v+'%"></i></div><div style="text-align:right">'+v+'</div>').join('');
+ const ax=['기본','기술','수급심리'].map((n,i)=>'<div><div class="k">'+n+'</div><div class="v">'+(r.a[i]==null?'-':r.a[i])+'</div></div>').join('');
+ res.innerHTML='<h2 style="margin-top:14px">'+esc(r.n)+' <span class="code">'+esc(r.t)+' · '+r.c.toLocaleString()+'원</span></h2>'
+ +'<div class="k">1개월 뒤 시장을 이길 확률</div><div class="big">'+r.p+'%</div>'
+ +'<div class="sub">'+D.total.toLocaleString()+'종목 중 '+r.k.toLocaleString()+'위 (상위 '+pct+'%)</div>'
+ +'<div class="grid" style="grid-template-columns:repeat(3,minmax(0,1fr));margin-top:12px">'+ax+'</div>'
+ +'<h2 style="margin-top:16px">지금 국면에서 유리한 점</h2><div>'+chips(r.g)+'</div>'
+ +'<h2 style="margin-top:12px">불리한 점</h2><div>'+chips(r.w,1)+'</div>'
+ +'<details style="margin-top:14px"><summary>지표별 순위 보기 (전체 종목 중 위치, 100이 가장 높음)</summary><div class="fl">'+f+'</div></details>';}
+q.addEventListener('input',()=>{const a=find(q.value);res.innerHTML='';
+ sug.innerHTML=a.map((r,i)=>'<button data-i="'+i+'">'+esc(r.n)+'<span>'+esc(r.t)+(r.in?' · '+r.p+'%':' · 분석 대상 아님')+'</span></button>').join('');
+ sug.querySelectorAll('button').forEach(b=>b.onclick=()=>show(a[+b.dataset.i]));});
+q.addEventListener('keydown',e=>{if(e.key==='Enter'){const a=find(q.value);if(a.length)show(a[0]);}});
+}
 """
 
 
@@ -84,6 +123,35 @@ def sc(v):
 
 def cls(x):
     return "up" if x > 0 else "dn"
+
+
+def search_data(res, names):
+    """종목 검색용 자료: 분석 대상 전체 + 대상이 아닌 종목 이름."""
+    from features import FUND, TECH, FLOW
+    now = res["now"].sort_values("prob", ascending=False).reset_index(drop=True)
+    ic = res["ic"]
+    feats = FUND + TECH + FLOW
+    rows = []
+    for i, r in now.iterrows():
+        # 닮은 과거 시기에 통한 방향으로 본 지표별 점수 (0~100, 높을수록 유리)
+        sc = {}
+        for c in feats:
+            v = r[c]
+            if pd.isna(v):
+                continue
+            sc[c] = round(100 * (v if ic.get(c, 0) >= 0 else 1 - v))
+        strong = [NAMES[c] for c in sorted(sc, key=lambda c: -sc[c] * abs(ic.get(c, 0)))[:3] if sc[c] >= 60]
+        weak = [NAMES[c] for c in sorted(sc, key=lambda c: sc[c] * abs(ic.get(c, 0)) - abs(ic.get(c, 0)) * 100)[:3] if sc[c] <= 40]
+        rows.append({
+            "t": r["ticker"], "n": names.get(r["ticker"], r["ticker"]), "c": round(float(r["close"])),
+            "p": round(float(r["prob"]) * 100, 1), "k": i + 1,
+            "a": [None if pd.isna(r[x]) else round(float(r[x])) for x in ("기본", "기술", "수급심리")],
+            "g": strong, "w": weak,
+            "f": [None if pd.isna(r[c]) else round(100 * float(r[c])) for c in feats],
+        })
+    inside = set(now["ticker"])
+    others = [{"t": t, "n": n} for t, n in names.items() if t not in inside]
+    return {"rows": rows, "others": others, "total": len(rows), "fn": [NAMES[c] for c in feats]}
 
 
 def build_page(res, wf, names, mkt_w, past_checks, progress=100.0, demo=False):
@@ -149,6 +217,8 @@ def build_page(res, wf, names, mkt_w, past_checks, progress=100.0, demo=False):
         note = f"<div class='card' style='background:#fff7ed'>자료 수집 진행률 {progress:.0f}% — 다 모이면 결과가 더 정확해집니다.</div>"
 
     pin = 0 if t is None else t
+    sd = search_data(res, names)
+    sd_json = json.dumps(sd, ensure_ascii=False, separators=(",", ":")).replace("</", "<\\/")
     updated = datetime.now(KST).strftime("%Y.%m.%d %H:%M")
     return f"""<!DOCTYPE html><html lang="ko"><head><meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1"><title>주가 방향 예측</title><style>{CSS}</style></head>
@@ -177,6 +247,11 @@ def build_page(res, wf, names, mkt_w, past_checks, progress=100.0, demo=False):
 <h2 style="margin-top:16px">그 시기에 잘 통한 조건</h2><div>{good or '-'}</div>
 <h2 style="margin-top:14px">그 시기에 오히려 불리했던 조건</h2><div>{bad or '-'}</div></div>
 
+<div class="card" id="search"><h2>종목 검색</h2>
+<p class="sub">종목 이름이나 번호(6자리)를 입력하세요. 분석 대상 {sd["total"]:,}종목의 확률과 순위, 강점·약점을 보여 줍니다.</p>
+<input id="q" type="search" placeholder="예: 삼성전자, 005930" autocomplete="off">
+<div id="sug"></div><div id="res"></div></div>
+
 <div class="card"><h2>시장을 이길 확률 상위 {TOP_N}종목</h2>
 <p class="sub">확률은 1개월 뒤 수익률이 분석 대상 종목의 중간값보다 높을 가능성입니다. 축별 점수는 닮은 과거 시기에 통했던 방향으로 매긴 0~100점입니다.</p>
 <div class="scroll"><table><tr><th>순위</th><th class="nm">종목</th><th>확률</th><th>기본</th><th>기술</th><th>수급심리</th></tr>{rows}</table></div></div>
@@ -190,7 +265,10 @@ def build_page(res, wf, names, mkt_w, past_checks, progress=100.0, demo=False):
 <div class="scroll"><table><tr><th>연도</th><th>구분력</th><th>승률</th><th>월초과</th><th>상위30</th><th>전체평균</th><th>코스피</th></tr>{wf_rows}</table></div></div>
 
 <p class="warn">이 화면은 과거 자료의 통계로 만든 참고 자료이며 투자 권유가 아닙니다. 갑작스러운 사건은 예측할 수 없고, 과거에 통한 조건이 앞으로도 통한다는 보장은 없습니다. 투자 판단과 책임은 본인에게 있습니다.</p>
-</main></body></html>"""
+</main>
+<script id="sd" type="application/json">{sd_json}</script>
+<script>{SEARCH_JS}</script>
+</body></html>"""
 
 
 def save(page, res, names):
