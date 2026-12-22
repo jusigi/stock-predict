@@ -14,6 +14,7 @@ from config import DATA, TOP_N
 
 H = {"w": 5, "m": 20}          # 1주 = 5거래일, 1개월 = 20거래일
 COL = {"w": "prob_w", "m": "prob"}
+ORD = {"w": "ord_w", "m": "ord_m"}   # 30종목 안 순서 점수
 KEEP_WEEKS = 26                # 화면에 남길 기간(주)
 
 
@@ -23,7 +24,8 @@ def save_oos(preds_m, preds_w):
         if p is None or not len(p):
             continue
         last = sorted(p["date"].unique())[-52:]
-        p[p["date"].isin(last)][["date", "ticker", "prob"]].to_parquet(
+        cols = ["date", "ticker", "prob"] + (["ord"] if "ord" in p else [])
+        p[p["date"].isin(last)][cols].to_parquet(
             os.path.join(DATA, f"oos_{k}.parquet"), index=False)
 
 
@@ -39,7 +41,8 @@ def load_preds(k):
         x = pd.read_csv(path, dtype={"ticker": str})
         if COL[k] not in x:
             continue
-        live.append(pd.DataFrame({"date": d, "ticker": x["ticker"], "prob": x[COL[k]]}))
+        live.append(pd.DataFrame({"date": d, "ticker": x["ticker"], "prob": x[COL[k]],
+                                  "ord": x[ORD[k]] if ORD[k] in x else np.nan}))
     if live:
         lv = pd.concat(live)
         parts = [q[~q["date"].isin(lv["date"].unique())] for q in parts] + [lv]
@@ -68,7 +71,11 @@ def build(adj, kospi, names, universe=None):
                 r = (seg.iloc[-1] / seg.iloc[0] - 1).reindex(g["ticker"]).values
                 g["ret"] = r
                 avg = float(np.nanmean(r))
-                top = g.nsmallest(TOP_N, "rank")
+                top = g.nsmallest(TOP_N, "rank").copy()
+                # 화면에 보여 준 30종목 안 순서 (순서 점수가 있으면 그것으로)
+                if "ord" in top and top["ord"].notna().all():
+                    top = top.sort_values("ord", ascending=False)
+                top["pos"] = range(1, len(top) + 1)
                 out[k].append({
                     "d": d, "d2": d2,
                     "top": round(float(top["ret"].mean()) * 100, 2),
@@ -76,7 +83,7 @@ def build(adj, kospi, names, universe=None):
                     "kospi": round(float(kospi[d2] / kospi[d] - 1) * 100, 2),
                     "hit": int((top["ret"] > avg).sum()),
                     # 이긴 종목 수만큼의 상위 순위(1~N위) 안에서 이긴 종목 수
-                    "hit_top": int((top.sort_values("rank").head(int((top["ret"] > avg).sum()))["ret"] > avg).sum()),
+                    "hit_top": int((top.head(int((top["ret"] > avg).sum()))["ret"] > avg).sum()),
                     "list": [[t, names.get(t, t), round(float(pp) * 100, 1),
                               None if pd.isna(rr) else round(float(rr) * 100, 2)]
                              for t, pp, rr in zip(top["ticker"], top["prob"], top["ret"])],

@@ -241,16 +241,19 @@ def build_page(res, wf, names, mkt_w, past_checks, progress=100.0, demo=False, w
         f"<td><b>{v:.1f}%</b></td></tr>"
         for k, v in sorted(res["axis_imp"].items(), key=lambda x: -x[1]))
 
-    def top_rows(col):
+    def top_rows(col, ocol):
         out = ""
-        for i, (_, r) in enumerate(now.nlargest(TOP_N, col).iterrows(), 1):
+        t = now.nlargest(TOP_N, col)
+        if ocol in t and t[ocol].notna().all():
+            t = t.sort_values(ocol, ascending=False)
+        for i, (_, r) in enumerate(t.iterrows(), 1):
             out += (f"<tr><td>{i}</td><td class='nm'><b>{html.escape(str(r['이름']))}</b><br>"
                     f"<span class='code'>{r['ticker']} · {r['close']:,.0f}원</span></td>"
                     f"<td><b>{r[col] * 100:.0f}%</b></td>"
                     f"<td>{sc(r['기본'])}</td><td>{sc(r['기술'])}</td><td>{sc(r['수급심리'])}</td></tr>")
         return out
-    rows_m = top_rows("prob")
-    rows_w = top_rows("prob_w") if "prob_w" in now else ""
+    rows_m = top_rows("prob", "ord_m")
+    rows_w = top_rows("prob_w", "ord_w") if "prob_w" in now else ""
 
     def wf_block(w, per, every):
         if w is None or not len(w):
@@ -348,9 +351,9 @@ def build_page(res, wf, names, mkt_w, past_checks, progress=100.0, demo=False, w
 
 <div class="card"><h2>시장을 이길 확률 상위 {TOP_N}종목</h2>
 <div class="tabs"><input type="radio" name="tp" id="tw"><label for="tw">1주 (단기)</label><input type="radio" name="tp" id="tm" checked><label for="tm">1개월</label>
-<div class="pane pw"><p class="sub">확률은 1주(5거래일) 뒤 수익률이 분석 대상 종목의 중간값보다 높을 가능성입니다. 단기 예측은 흔들림이 커서 1개월보다 맞히기 어렵습니다.</p>
+<div class="pane pw"><p class="sub">확률은 1주(5거래일) 뒤 수익률이 분석 대상 종목의 중간값보다 높을 가능성입니다. 단기 예측은 흔들림이 커서 1개월보다 맞히기 어렵습니다. 30종목 안의 순서는 "자산 대비 주가가 높은 종목부터" 규칙으로 정했습니다.</p>
 <div class="scroll"><table><tr><th>순위</th><th class="nm">종목</th><th>확률</th><th>기본</th><th>기술</th><th>수급심리</th></tr>{rows_w}</table></div></div>
-<div class="pane pm"><p class="sub">확률은 1개월(20거래일) 뒤 수익률이 분석 대상 종목의 중간값보다 높을 가능성입니다. 축별 점수는 닮은 과거 시기에 통했던 방향으로 매긴 0~100점입니다.</p>
+<div class="pane pm"><p class="sub">확률은 1개월(20거래일) 뒤 수익률이 분석 대상 종목의 중간값보다 높을 가능성입니다. 축별 점수는 닮은 과거 시기에 통했던 방향으로 매긴 0~100점입니다. 30종목 안의 순서는 "이길 종목을 위로 올리도록" 따로 학습한 순서 모델로 정했습니다.</p>
 <div class="scroll"><table><tr><th>순위</th><th class="nm">종목</th><th>확률</th><th>기본</th><th>기술</th><th>수급심리</th></tr>{rows_m}</table></div></div></div></div>
 
 <div class="card"><h2>예측 모델이 판단에 쓴 비중</h2>

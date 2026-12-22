@@ -45,6 +45,50 @@ def week_view(panel):
     return v
 
 
+# ---------- 30종목 안 순서 ----------
+RR_FEATS = FUND + TECH + FLOW + ["prob", "oth"]
+RR_PARAMS = dict(objective="binary", learning_rate=0.03, num_leaves=7, min_data_in_leaf=100,
+                 feature_fraction=0.7, bagging_fraction=0.8, bagging_freq=1, lambda_l2=20.0,
+                 verbose=-1, num_threads=0, seed=7)
+
+
+def pool_frame(preds_m, preds_w, panel, n=30):
+    """검증 때의 1개월 예측에서 날짜마다 상위 30종목 묶음을 꺼내고, 그 안에서 이겼는지(전체 평균보다 더 올랐는지) 붙인다."""
+    from features import FUND as F_, TECH as T_, FLOW as L_
+    d = preds_m[preds_m["label"].notna()].copy()
+    d["avg"] = d.groupby("date")["fwd"].transform("mean")
+    d["win"] = (d["fwd"] > d["avg"]).astype(int)
+    d["rk"] = d.groupby("date")["prob"].rank(ascending=False, method="first")
+    d = d[d["rk"] <= n]
+    d = d.merge(panel[["date", "ticker"] + F_ + T_ + L_], on=["date", "ticker"], how="left")
+    w = preds_w[["date", "ticker", "prob"]].rename(columns={"prob": "oth"})
+    return d.merge(w, on=["date", "ticker"], how="left")
+
+
+def fit_rerank(pool):
+    """30종목 묶음 안에서 '이길 종목'을 위로 올리도록 학습한 순서 전용 모델."""
+    return lgb.train(RR_PARAMS, lgb.Dataset(pool[RR_FEATS], label=pool["win"]), 200)
+
+
+def rerank_oos(pool):
+    """검증용: 해마다 그 이전 묶음으로만 학습한 순서 점수 (미래 정보 없음)."""
+    pool = pool.copy()
+    pool["y"] = pool["date"].str[:4]
+    pool["ord"] = np.nan
+    for y in sorted(pool["y"].unique()):
+        trn = pool[pool["y"] < y]
+        if trn["date"].nunique() < 80:
+            continue
+        idx = pool["y"] == y
+        pool.loc[idx, "ord"] = fit_rerank(trn).predict(pool.loc[idx, RR_FEATS])
+    return pool
+
+
+def week_order(df):
+    """1주 30종목 안 순서 규칙: 자산 대비 주가가 높은 종목부터 (자산 대비 싼 주가 지표가 낮은 순)."""
+    return 1 - df["f_by"].fillna(0.5)
+
+
 def walk_forward(panel, adj=None, kospi=None, min_train_years=3, step=4, horizon=HORIZON, gap=GAP_WEEKS):
     """연도별 전진 검증. 결과: 연도별 성적표와 모든 예측값.
     step: 몇 주마다 갈아타는지(1개월=4, 1주=1), gap: 학습·시험 사이 간격(주)."""
@@ -173,7 +217,7 @@ def market_temperature(mkt_w, date):
     return round(100 * np.mean(sc)) if sc else None
 
 
-def predict_latest(panel, mkt_w):
+def predict_latest(panel, mkt_w, pool=None):
     lab = panel[panel["label"].notna()]
     latest = panel["date"].max()
     mdl = fit(lab)
@@ -187,6 +231,16 @@ def predict_latest(panel, mkt_w):
         "m": pd.DataFrame(mdl.predict(now[FEATS], pred_contrib=True)[:, :-1], index=now["ticker"].values, columns=FEATS),
         "w": pd.DataFrame(mdl_w.predict(now[FEATS], pred_contrib=True)[:, :-1], index=now["ticker"].values, columns=FEATS),
     }
+
+    # 30종목 안 순서: 1개월은 순서 전용 모델, 1주는 규칙
+    now["ord_m"] = np.nan
+    now["ord_w"] = np.nan
+    if pool is not None and len(pool):
+        tm = now.nlargest(30, "prob").copy()
+        tm["oth"] = tm["prob_w"]
+        now.loc[tm.index, "ord_m"] = fit_rerank(pool).predict(tm[RR_FEATS])
+    tw = now.nlargest(30, "prob_w")
+    now.loc[tw.index, "ord_w"] = week_order(tw)
 
     sim, sim_cols = similar_periods(mkt_w, latest)
     ic = axis_strength(panel, list(sim.index)) if len(sim) else pd.Series(0, index=FUND + TECH + FLOW)

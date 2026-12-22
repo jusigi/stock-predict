@@ -53,7 +53,7 @@ def main():
     redo = demo or not os.path.exists(wf_path) or pd.Timestamp.now(tz="Asia/Seoul").weekday() == 0 \
         or "--full" in sys.argv or "평균초과" not in open(wf_path, encoding="utf-8").readline().replace("월평균초과", "")
     q_path = os.path.join(config.DATA, "zones.json")
-    redo = redo or not os.path.exists(q_path) or not os.path.exists(os.path.join(config.DATA, "oos_m.parquet"))
+    redo = redo or not os.path.exists(q_path) or not os.path.exists(os.path.join(config.DATA, "pool_m.parquet"))
     zones = {}
     preds_m = preds_w = None
     if redo:
@@ -68,19 +68,27 @@ def main():
         zones["w"] = model.zone_stats(preds_w)
     import history
     history.DATA = config.DATA
-    if preds_m is not None or preds_w is not None:
+    pool_path = os.path.join(config.DATA, "pool_m.parquet")
+    if preds_m is not None and preds_w is not None:
+        pool = model.rerank_oos(model.pool_frame(preds_m, preds_w, panel))
+        pool.to_parquet(pool_path, index=False)
+        # 1주 검증 예측에 순서 규칙 점수 붙이기
+        preds_w = preds_w.merge(panel[["date", "ticker", "f_by"]], on=["date", "ticker"], how="left")
+        preds_w["ord"] = model.week_order(preds_w)
+        preds_m = preds_m.merge(pool[["date", "ticker", "ord"]], on=["date", "ticker"], how="left")
         history.save_oos(preds_m, preds_w)
+    pool = pd.read_parquet(pool_path) if os.path.exists(pool_path) else None
     if zones:
         json.dump(zones, open(q_path, "w", encoding="utf-8"), ensure_ascii=False)
     res_zones = json.load(open(q_path, encoding="utf-8")) if os.path.exists(q_path) else {}
     wfw = pd.read_csv(wfw_path, dtype={"연도": str})
 
-    res = model.predict_latest(panel, mkt_w)
+    res = model.predict_latest(panel, mkt_w, pool)
 
     # 예측 기록 남기기 (지난 예측 확인에 쓰임)
     pred_dir = os.path.join(config.DATA, "predictions")
     os.makedirs(pred_dir, exist_ok=True)
-    res["now"][["ticker", "close", "prob", "prob_w"]].to_csv(os.path.join(pred_dir, f"{res['date']}.csv"), index=False)
+    res["now"][["ticker", "close", "prob", "prob_w", "ord_m", "ord_w"]].to_csv(os.path.join(pred_dir, f"{res['date']}.csv"), index=False)
     hist = history.build(adj, mkt["kospi"], names, set(res["now"]["ticker"]))
 
     page = report.build_page(res, wf, names, mkt_w, hist, progress, demo, wfw, res_zones)
