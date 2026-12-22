@@ -134,6 +134,25 @@ def zone_stats(preds):
     return out
 
 
+def type_stats(preds, sizes=(3, 10)):
+    """검증 기록에서 상위 3종목(공격형)·10종목(안정형)의 실제 성적."""
+    d = preds[preds["label"].notna()].copy()
+    d["avg"] = d.groupby("date")["fwd"].transform("mean")
+    d["win"] = d["fwd"] > d["avg"]
+    d["rk"] = d.groupby("date")["prob"].rank(ascending=False, method="first")
+    last = sorted(d["date"].unique())[-52:]
+    out = {"base": round(float(d["win"].mean()) * 100, 1)}
+    for n in sizes:
+        t = d[d["rk"] <= n]
+        per = t.groupby("date")["win"].sum()
+        out[str(n)] = {"hit": round(float(t["win"].mean()) * 100, 1),
+                       "hit_recent": round(float(t[t["date"].isin(last)]["win"].mean()) * 100, 1),
+                       "ex": round(float((t["fwd"] - t["avg"]).mean()) * 100, 2),
+                       "none": round(float((per == 0).mean()) * 100, 1),
+                       "weeks": int(t["date"].nunique())}
+    return out
+
+
 def year_report(t, y, adj=None, kospi=None, step=4, horizon=HORIZON):
     """한 해 성적: 맞힌 비율, 상위 10% 종목의 초과수익,
     4주마다 상위 30종목으로 갈아탔을 때의 실제 누적 수익 (보유 기간이 겹치거나 비지 않게 날짜 사이로 계산)."""

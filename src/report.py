@@ -7,7 +7,7 @@ from datetime import datetime, timedelta, timezone
 import numpy as np
 import pandas as pd
 
-from config import DOCS, TOP_N, HORIZON
+from config import DOCS, TOP_N, TOP_A, HORIZON
 
 KST = timezone(timedelta(hours=9))
 
@@ -92,6 +92,8 @@ th{color:#6b7280;font-weight:600;font-size:12px}td:first-child,th:first-child{te
 .rbb i{position:absolute;top:0;bottom:0;border-radius:5px}.bu{background:#dc2626}.bd{background:#2563eb}
 .note{font-size:12.5px;color:#92400e;background:#fffbeb;border-radius:8px;padding:8px 10px;margin:8px 0 0}
 .pd{border-bottom:1px solid #eef0f3}.pd summary{display:flex;flex-wrap:wrap;justify-content:space-between;gap:2px 10px;padding:10px 0;cursor:pointer;font-size:13.5px}
+.pick{margin-top:12px;padding:12px;border-radius:12px}.pick h3{margin:0 0 4px;font-size:16px}
+.atk{background:#fff1f2}.stb{background:#f0f5ff}.atkrow td{background:#fff1f2}
 .warn{font-size:12.5px;color:#6b7280}
 .scroll{overflow-x:auto}
 """
@@ -132,12 +134,17 @@ function hist(t){const h=(D.h||{})[t];if(!h||!h.length)return '';
   +(m?'<td>'+m[0]+'%<br><span class="code">'+m[1]+'위</span></td>'+c(m[2]):'<td>-</td><td>-</td>')+'</tr>';};
  return '<h2 style="margin-top:16px">지난 예측 확인</h2><p class="sub">그날의 예측 확률·순위와, 1주·1개월 뒤 실제 수익률입니다. "대기"는 아직 기간이 지나지 않은 예측입니다.</p>'
  +'<div class="scroll"><table><tr><th>예측한 날</th><th>1주 확률</th><th>1주 뒤</th><th>1개월 확률</th><th>1개월 뒤</th></tr>'+h.map(row).join('')+'</table></div>';}
+function badge(r){const b=[];
+ if(r.kw!=null&&r.kw<=D.ta)b.push('1주 공격형');else if(r.kw!=null&&r.kw<=D.tn)b.push('1주 안정형');
+ if(r.k<=D.ta)b.push('1개월 공격형');else if(r.k<=D.tn)b.push('1개월 안정형');
+ return b.length?'<div style="margin:6px 0">'+b.map(x=>'<span class="chip'+(x.includes('공격')?' neg':'')+'">'+x+' 추천</span>').join('')+'</div>':'';}
 function show(r){sug.innerHTML='';q.value=r.n;
  if(!r.in){res.innerHTML='<h2 style="margin-top:14px">'+esc(r.n)+' <span class="code">'+esc(r.t)+'</span></h2><p class="sub">이번 주 분석 대상이 아닙니다. 거래대금(최근 20일 평균 5억 원), 주가(1,000원), 시가총액(300억 원) 기준에 못 미치거나 우선주·거래정지 종목은 예측하지 않습니다.</p>';return;}
  const pct=Math.round(100*r.k/D.total);
  const f=D.fn.map((k,j)=>[k,r.f[j]]).filter(x=>x[1]!=null).map(([k,v])=>'<div>'+esc(k)+'</div><div class="fb"><i style="width:'+v+'%"></i></div><div style="text-align:right">'+v+'</div>').join('');
  const ax=['기본','기술','수급심리'].map((n,i)=>'<div><div class="k">'+n+'</div><div class="v">'+(r.a[i]==null?'-':r.a[i])+'</div></div>').join('');
  res.innerHTML='<h2 style="margin-top:14px">'+esc(r.n)+' <span class="code">'+esc(r.t)+' · '+r.c.toLocaleString()+'원</span></h2>'
+ +badge(r)
  +(r.pw==null?'':gauge('1주 뒤',r.pw,r.kw,'w'))+gauge('1개월 뒤',r.p,r.k,'m')
  +'<p class="sub" style="margin-top:6px">막대는 분석 대상 '+D.total.toLocaleString()+'종목 중 모델 신호가 어디쯤인지입니다. 아래 숫자는 10년 검증에서 같은 구간에 있던 종목들의 실제 성적입니다.</p><p class="note">이 자료는 과거 통계로 만든 참고용 자료이며 매수·매도 권유가 아닙니다. 투자 판단과 그 책임은 투자자 본인에게 있습니다.</p>'
  +'<div class="grid" style="grid-template-columns:repeat(3,minmax(0,1fr));margin-top:12px">'+ax+'</div>'
@@ -241,19 +248,38 @@ def build_page(res, wf, names, mkt_w, past_checks, progress=100.0, demo=False, w
         f"<td><b>{v:.1f}%</b></td></tr>"
         for k, v in sorted(res["axis_imp"].items(), key=lambda x: -x[1]))
 
-    def top_rows(col, ocol):
+    def top_rows(col, n):
         out = ""
-        t = now.nlargest(TOP_N, col)
-        if ocol in t and t[ocol].notna().all():
-            t = t.sort_values(ocol, ascending=False)
-        for i, (_, r) in enumerate(t.iterrows(), 1):
+        for i, (_, r) in enumerate(now.nlargest(n, col).iterrows(), 1):
             out += (f"<tr><td>{i}</td><td class='nm'><b>{html.escape(str(r['이름']))}</b><br>"
                     f"<span class='code'>{r['ticker']} · {r['close']:,.0f}원</span></td>"
                     f"<td><b>{r[col] * 100:.0f}%</b></td>"
                     f"<td>{sc(r['기본'])}</td><td>{sc(r['기술'])}</td><td>{sc(r['수급심리'])}</td></tr>")
         return out
-    rows_m = top_rows("prob", "ord_m")
-    rows_w = top_rows("prob_w", "ord_w") if "prob_w" in now else ""
+
+    zs = zones or {}
+
+    def stat_line(key, n):
+        st = zs.get(key, {}).get(str(n))
+        if not st:
+            return ""
+        base = zs.get(key, {}).get("base")
+        return (f"<p class='sub'>9년 검증({st['weeks']}주): 전체 평균을 이긴 비율 <b>{st['hit']}%</b>"
+                f"(최근 1년 {st['hit_recent']}%) · 평균 대비 <b class='{cls(st['ex'])}'>{st['ex']:+.2f}%p</b>"
+                f" · {n}종목이 모두 진 주 {st['none']}%"
+                + (f" · 아무 종목이나 골랐을 때 이긴 비율 {base}%" if base else "") + "</p>")
+
+    TH = '<tr><th>순위</th><th class="nm">종목</th><th>확률</th><th>기본</th><th>기술</th><th>수급심리</th></tr>'
+
+    def pick_pane(col, key, label):
+        return (f"<div class='pick atk'><h3>공격형 · {TOP_A}종목</h3>"
+                f"<p class='sub'>{label} 확률 최상위 {TOP_A}종목입니다. 평균 성적은 조금 더 좋았지만, 종목이 적어 한 종목에 따라 크게 흔들립니다.</p>"
+                f"{stat_line(key, TOP_A)}<div class='scroll'><table>{TH}{top_rows(col, TOP_A)}</table></div></div>"
+                f"<div class='pick stb'><h3>안정형 · {TOP_N}종목</h3>"
+                f"<p class='sub'>{label} 확률 상위 {TOP_N}종목입니다. 성적은 공격형과 비슷하거나 조금 낮지만, 여러 종목에 나뉘어 결과가 덜 흔들립니다.</p>"
+                f"{stat_line(key, TOP_N)}<div class='scroll'><table>{TH}{top_rows(col, TOP_N)}</table></div></div>")
+    picks_w = pick_pane("prob_w", "tw", "1주(5거래일) 뒤 시장을 이길")
+    picks_m = pick_pane("prob", "tm", "1개월(20거래일) 뒤 시장을 이길")
 
     def wf_block(w, per, every):
         if w is None or not len(w):
@@ -282,22 +308,26 @@ def build_page(res, wf, names, mkt_w, past_checks, progress=100.0, demo=False, w
         items = hist.get(k, [])
         if not items:
             return f"<p class='sub'>예측한 지 {label}이 지나면 실제 결과가 여기에 쌓입니다.</p>"
-        tot_hit = sum(x["hit"] for x in items) / (len(items) * TOP_N)
-        beat = sum(x["top"] > x["avg"] for x in items)
-        shown = items[:12]
-        out = (f"<p class='sub'>최근 {len(items)}번의 예측 중 {beat}번은 상위 30종목 평균이 전체 평균보다 높았고, "
-               f"30종목 중 전체 평균을 이긴 종목 비율은 {tot_hit * 100:.0f}%입니다. 날짜를 누르면 종목별 결과가 나옵니다(최근 12번 표시).</p>"
-               "<p class='sub'>이긴 종목 <b>8/30(3)</b>은 30종목 중 8종목이 전체 평균을 이겼고, 그중 추천 1~8위 안에 든 종목이 3개라는 뜻입니다.</p>")
-        for x in shown:
+        n = len(items)
+        a_beat = sum(x["atk"] > x["avg"] for x in items)
+        s_beat = sum(x["top"] > x["avg"] for x in items)
+        a_hit = sum(x["hit_a"] for x in items) / (n * TOP_A)
+        s_hit = sum(x["hit"] for x in items) / (n * TOP_N)
+        out = (f"<p class='sub'>최근 {n}번의 예측에서 전체 평균보다 높았던 횟수: 공격형 {a_beat}번, 안정형 {s_beat}번. "
+               f"전체 평균을 이긴 종목 비율: 공격형 {a_hit * 100:.0f}%, 안정형 {s_hit * 100:.0f}%. "
+               f"날짜를 누르면 종목별 결과가 나옵니다(최근 12번 표시).</p>")
+        for x in items[:12]:
             d, d2 = x["d"], x["d2"]
             rows = "".join(
-                f"<tr><td>{j}</td><td class='nm'>{html.escape(str(n))} <span class='code'>{t}</span></td><td>{p:.0f}%</td>"
+                f"<tr{' class=\'atkrow\'' if j <= TOP_A else ''}><td>{j}</td><td class='nm'>{html.escape(str(nm))} <span class='code'>{t}</span></td>"
                 f"<td class='{cls(r if r is not None else 0)}'>{'-' if r is None else fmt_pct(r / 100)}</td></tr>"
-                for j, (t, n, p, r) in enumerate(x["list"], 1))
+                for j, (t, nm, p, r) in enumerate(x["list"], 1))
             out += (f"<details class='pd'><summary><span>{d[4:6]}.{d[6:]} → {d2[4:6]}.{d2[6:]}</span>"
-                    f"<span>상위30 <b class='{cls(x['top'])}'>{fmt_pct(x['top'] / 100)}</b> · 전체 {fmt_pct(x['avg'] / 100)}"
-                    f" · 코스피 {fmt_pct(x['kospi'] / 100)} · 이긴 종목 <b>{x['hit']}/{TOP_N}({x.get('hit_top', '-')})</b></span></summary>"
-                    f"<div class='scroll'><table><tr><th>순위</th><th class='nm'>종목</th><th>예측 확률</th><th>실제 수익률</th></tr>{rows}</table></div></details>")
+                    f"<span>공격형 <b class='{cls(x['atk'])}'>{fmt_pct(x['atk'] / 100)}</b> ({x['hit_a']}/{TOP_A})"
+                    f" · 안정형 <b class='{cls(x['top'])}'>{fmt_pct(x['top'] / 100)}</b> ({x['hit']}/{TOP_N})"
+                    f" · 전체 {fmt_pct(x['avg'] / 100)} · 코스피 {fmt_pct(x['kospi'] / 100)}</span></summary>"
+                    f"<div class='scroll'><table><tr><th>순위</th><th class='nm'>종목</th><th>실제 수익률</th></tr>{rows}</table></div>"
+                    f"<p class='sub'>색칠된 1~{TOP_A}위가 공격형입니다.</p></details>")
         return out
     pc = ('<div class="tabs"><input type="radio" name="hp" id="hw"><label for="hw">1주</label>'
           '<input type="radio" name="hp" id="hm" checked><label for="hm">1개월</label>'
@@ -314,6 +344,7 @@ def build_page(res, wf, names, mkt_w, past_checks, progress=100.0, demo=False, w
     pin = 0 if t is None else t
     sd = search_data(res, names)
     sd["z"] = zones or {}
+    sd["ta"], sd["tn"] = TOP_A, TOP_N
     sd["h"] = hist.get("stock", {})
     sd_json = json.dumps(sd, ensure_ascii=False, separators=(",", ":")).replace("</", "<\\/")
     updated = datetime.now(KST).strftime("%Y.%m.%d %H:%M")
@@ -349,19 +380,18 @@ def build_page(res, wf, names, mkt_w, past_checks, progress=100.0, demo=False, w
 <input id="q" type="search" placeholder="예: 삼성전자, 005930" autocomplete="off">
 <div id="sug"></div><div id="res"></div></div>
 
-<div class="card"><h2>시장을 이길 확률 상위 {TOP_N}종목</h2>
+<div class="card"><h2>추천 종목</h2>
 <div class="tabs"><input type="radio" name="tp" id="tw"><label for="tw">1주 (단기)</label><input type="radio" name="tp" id="tm" checked><label for="tm">1개월</label>
-<div class="pane pw"><p class="sub">확률은 1주(5거래일) 뒤 수익률이 분석 대상 종목의 중간값보다 높을 가능성입니다. 단기 예측은 흔들림이 커서 1개월보다 맞히기 어렵습니다. 30종목 안의 순서는 "자산 대비 주가가 높은 종목부터" 규칙으로 정했습니다.</p>
-<div class="scroll"><table><tr><th>순위</th><th class="nm">종목</th><th>확률</th><th>기본</th><th>기술</th><th>수급심리</th></tr>{rows_w}</table></div></div>
-<div class="pane pm"><p class="sub">확률은 1개월(20거래일) 뒤 수익률이 분석 대상 종목의 중간값보다 높을 가능성입니다. 축별 점수는 닮은 과거 시기에 통했던 방향으로 매긴 0~100점입니다. 30종목 안의 순서는 "이길 종목을 위로 올리도록" 따로 학습한 순서 모델로 정했습니다.</p>
-<div class="scroll"><table><tr><th>순위</th><th class="nm">종목</th><th>확률</th><th>기본</th><th>기술</th><th>수급심리</th></tr>{rows_m}</table></div></div></div></div>
+<div class="pane pw">{picks_w}</div><div class="pane pm">{picks_m}</div></div>
+<p class="sub">확률은 그 기간 뒤 수익률이 분석 대상 종목의 중간값보다 높을 가능성입니다. 축별 점수는 닮은 과거 시기에 통했던 방향으로 매긴 0~100점입니다.</p>
+<p class="note">공격형·안정형은 종목 수에 따른 구분일 뿐이며, 이 자료는 과거 통계로 만든 참고용 자료이고 매수·매도 권유가 아닙니다. 투자 판단과 그 책임은 투자자 본인에게 있습니다.</p></div>
 
 <div class="card"><h2>예측 모델이 판단에 쓴 비중</h2>
 <p class="sub">1개월 예측에서 다섯 축이 판단에 쓰인 몫입니다. 모두 더하면 100%이고, 다섯 축이 똑같다면 각각 20%입니다.</p>
 <table>{imp}</table></div>
 
 <div class="card"><h2>지난 예측 확인</h2>
-<p class="sub">예측했던 날의 확률 상위 {TOP_N}종목이 1주·1개월 뒤 실제로 어떻게 됐는지입니다.</p>{pc}</div>
+<p class="sub">예측했던 날의 공격형 {TOP_A}종목·안정형 {TOP_N}종목이 1주·1개월 뒤 실제로 어떻게 됐는지입니다. (괄호 안은 전체 평균을 이긴 종목 수)</p>{pc}</div>
 
 <div class="card"><h2>10년 역추적 검증</h2>
 <p class="sub">해마다 그 이전 자료로만 학습하고 그 해를 맞혀 본 결과입니다(미래 정보 사용 없음).</p>

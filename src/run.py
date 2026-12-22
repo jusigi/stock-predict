@@ -53,19 +53,22 @@ def main():
     redo = demo or not os.path.exists(wf_path) or pd.Timestamp.now(tz="Asia/Seoul").weekday() == 0 \
         or "--full" in sys.argv or "평균초과" not in open(wf_path, encoding="utf-8").readline().replace("월평균초과", "")
     q_path = os.path.join(config.DATA, "zones.json")
-    redo = redo or not os.path.exists(q_path) or not os.path.exists(os.path.join(config.DATA, "pool_m.parquet"))
+    redo = redo or not os.path.exists(q_path) or not os.path.exists(os.path.join(config.DATA, "pool_m.parquet")) \
+        or '"tm"' not in open(q_path, encoding="utf-8").read()
     zones = {}
     preds_m = preds_w = None
     if redo:
         wf, preds_m = model.walk_forward(panel, adj, mkt["kospi"])
         wf.to_csv(wf_path, index=False)
         zones["m"] = model.zone_stats(preds_m)
+        zones["tm"] = model.type_stats(preds_m)
     wf = pd.read_csv(wf_path, dtype={"연도": str})
     wfw_path = os.path.join(config.DATA, "walk_forward_week.csv")
     if redo or not os.path.exists(wfw_path):
         wfw, preds_w = model.walk_forward(model.week_view(panel), adj, mkt["kospi"], step=1, horizon=5, gap=2)
         wfw.to_csv(wfw_path, index=False)
         zones["w"] = model.zone_stats(preds_w)
+        zones["tw"] = model.type_stats(preds_w)
     import history
     history.DATA = config.DATA
     pool_path = os.path.join(config.DATA, "pool_m.parquet")

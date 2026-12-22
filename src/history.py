@@ -10,7 +10,7 @@ import os
 import numpy as np
 import pandas as pd
 
-from config import DATA, TOP_N
+from config import DATA, TOP_N, TOP_A
 
 H = {"w": 5, "m": 20}          # 1주 = 5거래일, 1개월 = 20거래일
 COL = {"w": "prob_w", "m": "prob"}
@@ -71,19 +71,16 @@ def build(adj, kospi, names, universe=None):
                 r = (seg.iloc[-1] / seg.iloc[0] - 1).reindex(g["ticker"]).values
                 g["ret"] = r
                 avg = float(np.nanmean(r))
-                top = g.nsmallest(TOP_N, "rank").copy()
-                # 화면에 보여 준 30종목 안 순서 (순서 점수가 있으면 그것으로)
-                if "ord" in top and top["ord"].notna().all():
-                    top = top.sort_values("ord", ascending=False)
-                top["pos"] = range(1, len(top) + 1)
+                top = g.nsmallest(TOP_N, "rank").copy()   # 안정형 10종목 (확률 순)
+                atk = top.head(TOP_A)                      # 공격형 3종목
                 out[k].append({
                     "d": d, "d2": d2,
                     "top": round(float(top["ret"].mean()) * 100, 2),
+                    "atk": round(float(atk["ret"].mean()) * 100, 2),
                     "avg": round(avg * 100, 2),
                     "kospi": round(float(kospi[d2] / kospi[d] - 1) * 100, 2),
                     "hit": int((top["ret"] > avg).sum()),
-                    # 이긴 종목 수만큼의 상위 순위(1~N위) 안에서 이긴 종목 수
-                    "hit_top": int((top.head(int((top["ret"] > avg).sum()))["ret"] > avg).sum()),
+                    "hit_a": int((atk["ret"] > avg).sum()),
                     "list": [[t, names.get(t, t), round(float(pp) * 100, 1),
                               None if pd.isna(rr) else round(float(rr) * 100, 2)]
                              for t, pp, rr in zip(top["ticker"], top["prob"], top["ret"])],
