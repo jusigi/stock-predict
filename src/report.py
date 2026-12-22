@@ -283,17 +283,18 @@ def build_page(res, wf, names, mkt_w, past_checks, progress=100.0, demo=False, w
         beat = sum(x["top"] > x["avg"] for x in items)
         shown = items[:12]
         out = (f"<p class='sub'>최근 {len(items)}번의 예측 중 {beat}번은 상위 30종목 평균이 전체 평균보다 높았고, "
-               f"30종목 중 전체 평균을 이긴 종목 비율은 {tot_hit * 100:.0f}%입니다. 날짜를 누르면 종목별 결과가 나옵니다(최근 12번 표시).</p>")
+               f"30종목 중 전체 평균을 이긴 종목 비율은 {tot_hit * 100:.0f}%입니다. 날짜를 누르면 종목별 결과가 나옵니다(최근 12번 표시).</p>"
+               "<p class='sub'>이긴 종목 <b>8/30(3)</b>은 30종목 중 8종목이 전체 평균을 이겼고, 그중 추천 1~8위 안에 든 종목이 3개라는 뜻입니다.</p>")
         for x in shown:
             d, d2 = x["d"], x["d2"]
             rows = "".join(
-                f"<tr><td class='nm'>{html.escape(str(n))} <span class='code'>{t}</span></td><td>{p:.0f}%</td>"
+                f"<tr><td>{j}</td><td class='nm'>{html.escape(str(n))} <span class='code'>{t}</span></td><td>{p:.0f}%</td>"
                 f"<td class='{cls(r if r is not None else 0)}'>{'-' if r is None else fmt_pct(r / 100)}</td></tr>"
-                for t, n, p, r in x["list"])
+                for j, (t, n, p, r) in enumerate(x["list"], 1))
             out += (f"<details class='pd'><summary><span>{d[4:6]}.{d[6:]} → {d2[4:6]}.{d2[6:]}</span>"
                     f"<span>상위30 <b class='{cls(x['top'])}'>{fmt_pct(x['top'] / 100)}</b> · 전체 {fmt_pct(x['avg'] / 100)}"
-                    f" · 코스피 {fmt_pct(x['kospi'] / 100)} · 이긴 종목 {x['hit']}/{TOP_N}</span></summary>"
-                    f"<div class='scroll'><table><tr><th class='nm'>종목</th><th>예측 확률</th><th>실제 수익률</th></tr>{rows}</table></div></details>")
+                    f" · 코스피 {fmt_pct(x['kospi'] / 100)} · 이긴 종목 <b>{x['hit']}/{TOP_N}({x.get('hit_top', '-')})</b></span></summary>"
+                    f"<div class='scroll'><table><tr><th>순위</th><th class='nm'>종목</th><th>예측 확률</th><th>실제 수익률</th></tr>{rows}</table></div></details>")
         return out
     pc = ('<div class="tabs"><input type="radio" name="hp" id="hw"><label for="hw">1주</label>'
           '<input type="radio" name="hp" id="hm" checked><label for="hm">1개월</label>'

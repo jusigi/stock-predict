@@ -75,6 +75,8 @@ def build(adj, kospi, names, universe=None):
                     "avg": round(avg * 100, 2),
                     "kospi": round(float(kospi[d2] / kospi[d] - 1) * 100, 2),
                     "hit": int((top["ret"] > avg).sum()),
+                    # 이긴 종목 수만큼의 상위 순위(1~N위) 안에서 이긴 종목 수
+                    "hit_top": int((top.sort_values("rank").head(int((top["ret"] > avg).sum()))["ret"] > avg).sum()),
                     "list": [[t, names.get(t, t), round(float(pp) * 100, 1),
                               None if pd.isna(rr) else round(float(rr) * 100, 2)]
                              for t, pp, rr in zip(top["ticker"], top["prob"], top["ret"])],
