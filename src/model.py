@@ -38,8 +38,16 @@ def auc(y, s):
     return (r[pos].sum() - n1 * (n1 + 1) / 2) / (n1 * n0)
 
 
-def walk_forward(panel, adj=None, kospi=None, min_train_years=3):
-    """연도별 전진 검증. 결과: 연도별 성적표와 모든 예측값."""
+def week_view(panel):
+    """1주 예측용: 정답 열을 1주짜리로 바꿔 끼운 표."""
+    v = panel.drop(columns=["fwd", "excess", "label"]).rename(
+        columns={"fwd_w": "fwd", "excess_w": "excess", "label_w": "label"})
+    return v
+
+
+def walk_forward(panel, adj=None, kospi=None, min_train_years=3, step=4, horizon=HORIZON, gap=GAP_WEEKS):
+    """연도별 전진 검증. 결과: 연도별 성적표와 모든 예측값.
+    step: 몇 주마다 갈아타는지(1개월=4, 1주=1), gap: 학습·시험 사이 간격(주)."""
     lab = panel[panel["label"].notna()].copy()
     lab["year"] = lab["date"].str[:4]
     years = sorted(lab["year"].unique())
@@ -48,7 +56,7 @@ def walk_forward(panel, adj=None, kospi=None, min_train_years=3):
     for y in years[min_train_years:]:
         test = lab[lab["year"] == y]
         first = test["date"].min()
-        cut = dates[max(0, dates.index(first) - GAP_WEEKS)]
+        cut = dates[max(0, dates.index(first) - gap)]
         train = lab[lab["date"] < cut]
         if train["date"].nunique() < 100:
             continue
@@ -56,24 +64,24 @@ def walk_forward(panel, adj=None, kospi=None, min_train_years=3):
         t = test.copy()
         t["prob"] = mdl.predict(t[FEATS])
         preds.append(t[["date", "ticker", "prob", "fwd", "excess", "label"]])
-        rows.append(year_report(t, y, adj, kospi))
+        rows.append(year_report(t, y, adj, kospi, step, horizon))
     return pd.DataFrame(rows), (pd.concat(preds) if preds else pd.DataFrame())
 
 
-def year_report(t, y, adj=None, kospi=None):
+def year_report(t, y, adj=None, kospi=None, step=4, horizon=HORIZON):
     """한 해 성적: 맞힌 비율, 상위 10% 종목의 초과수익,
     4주마다 상위 30종목으로 갈아탔을 때의 실제 누적 수익 (보유 기간이 겹치거나 비지 않게 날짜 사이로 계산)."""
     t = t.copy()
     t["dec"] = t.groupby("date")["prob"].rank(pct=True)
     top = t[t["dec"] > 0.9]
     hit = (top["excess"] > 0).mean()
-    ds = sorted(t["date"].unique())[::4]
+    ds = sorted(t["date"].unique())[::step]
     port, mkt, kos = [], [], []
     days = list(adj.index) if adj is not None else []
     for i, d in enumerate(ds):
         g = t[t["date"] == d]
         if adj is not None and d in days:
-            nxt = ds[i + 1] if i + 1 < len(ds) else days[min(len(days) - 1, days.index(d) + HORIZON)]
+            nxt = ds[i + 1] if i + 1 < len(ds) else days[min(len(days) - 1, days.index(d) + horizon)]
             seg = adj.loc[d:nxt].ffill()
             r = (seg.iloc[-1] / seg.iloc[0] - 1)
             port.append(r.reindex(g.nlargest(30, "prob")["ticker"]).fillna(0).mean() - COST)
@@ -88,7 +96,7 @@ def year_report(t, y, adj=None, kospi=None):
         "연도": y,
         "구분력": round(auc(t["label"], t["prob"]), 3),
         "상위10%_시장이긴비율": round(hit, 3),
-        "상위10%_월평균초과": round(top["excess"].mean(), 4),
+        "상위10%_평균초과": round(top["excess"].mean(), 4),
         "상위30_연수익": round(np.prod(1 + port) - 1, 4),
         "전체평균_연수익": round(np.prod(1 + mkt) - 1, 4),
         "코스피_연수익": round(np.prod(1 + np.array(kos)) - 1, 4) if kos else np.nan,
@@ -149,6 +157,9 @@ def predict_latest(panel, mkt_w):
     mdl = fit(lab)
     now = panel[panel["date"] == latest].copy()
     now["prob"] = mdl.predict(now[FEATS])
+    wv = week_view(panel)
+    mdl_w = fit(wv[wv["label"].notna()])
+    now["prob_w"] = mdl_w.predict(now[FEATS])
 
     sim, sim_cols = similar_periods(mkt_w, latest)
     ic = axis_strength(panel, list(sim.index)) if len(sim) else pd.Series(0, index=FUND + TECH + FLOW)

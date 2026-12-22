@@ -51,18 +51,23 @@ def main():
     wf_path = os.path.join(config.DATA, "walk_forward.csv")
     # 검증은 오래 걸리므로 일주일에 한 번(월요일) 또는 결과가 없을 때만 다시 한다
     redo = demo or not os.path.exists(wf_path) or pd.Timestamp.now(tz="Asia/Seoul").weekday() == 0 \
-        or "--full" in sys.argv or "코스피_연수익" not in open(wf_path, encoding="utf-8").readline()
+        or "--full" in sys.argv or "평균초과" not in open(wf_path, encoding="utf-8").readline().replace("월평균초과", "")
     if redo:
         wf, _ = model.walk_forward(panel, adj, mkt["kospi"])
         wf.to_csv(wf_path, index=False)
     wf = pd.read_csv(wf_path, dtype={"연도": str})
+    wfw_path = os.path.join(config.DATA, "walk_forward_week.csv")
+    if redo or not os.path.exists(wfw_path):
+        wfw, _ = model.walk_forward(model.week_view(panel), adj, mkt["kospi"], step=1, horizon=5, gap=2)
+        wfw.to_csv(wfw_path, index=False)
+    wfw = pd.read_csv(wfw_path, dtype={"연도": str})
 
     res = model.predict_latest(panel, mkt_w)
 
     # 예측 기록 남기기, 1개월 지난 예측은 실제 결과와 비교
     pred_dir = os.path.join(config.DATA, "predictions")
     os.makedirs(pred_dir, exist_ok=True)
-    res["now"][["ticker", "close", "prob"]].to_csv(os.path.join(pred_dir, f"{res['date']}.csv"), index=False)
+    res["now"][["ticker", "close", "prob", "prob_w"]].to_csv(os.path.join(pred_dir, f"{res['date']}.csv"), index=False)
     days = list(adj.index)
     checks = []
     for f in sorted(os.listdir(pred_dir)):
@@ -77,7 +82,7 @@ def main():
         top = p.nlargest(config.TOP_N, "prob")
         checks.append({"date": d, "top": top["ret"].mean(), "mkt": med, "hit": (top["ret"] > med).mean()})
 
-    page = report.build_page(res, wf, names, mkt_w, checks, progress, demo)
+    page = report.build_page(res, wf, names, mkt_w, checks, progress, demo, wfw)
     report.save(page, res, names)
     print("완료:", os.path.join(config.DOCS, "index.html"))
 

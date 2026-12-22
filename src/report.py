@@ -74,6 +74,10 @@ th{color:#6b7280;font-weight:600;font-size:12px}td:first-child,th:first-child{te
 .big{font-size:34px;font-weight:800;margin:4px 0}
 .fl{display:grid;grid-template-columns:minmax(0,1fr) 120px 36px;gap:6px 8px;align-items:center;font-size:13.5px;margin-top:8px}
 .fb{height:8px;background:#e5e7eb;border-radius:4px}.fb i{display:block;height:100%;border-radius:4px;background:#4f46e5}
+.tabs>input{position:absolute;opacity:0;pointer-events:none}
+.tabs>label{display:inline-block;padding:8px 16px;margin:0 6px 10px 0;border-radius:999px;background:#eef0f3;font-weight:600;cursor:pointer;font-size:14px}
+.tabs>input:checked+label{background:#4f46e5;color:#fff}.tabs>input:focus-visible+label{outline:2px solid #4f46e5;outline-offset:2px}
+.tabs .pane{display:none}.tabs>input:nth-of-type(1):checked~.pw,.tabs>input:nth-of-type(2):checked~.pm{display:block}
 .warn{font-size:12.5px;color:#6b7280}
 .scroll{overflow-x:auto}
 """
@@ -97,14 +101,16 @@ function show(r){sug.innerHTML='';q.value=r.n;
  const f=D.fn.map((k,j)=>[k,r.f[j]]).filter(x=>x[1]!=null).map(([k,v])=>'<div>'+esc(k)+'</div><div class="fb"><i style="width:'+v+'%"></i></div><div style="text-align:right">'+v+'</div>').join('');
  const ax=['기본','기술','수급심리'].map((n,i)=>'<div><div class="k">'+n+'</div><div class="v">'+(r.a[i]==null?'-':r.a[i])+'</div></div>').join('');
  res.innerHTML='<h2 style="margin-top:14px">'+esc(r.n)+' <span class="code">'+esc(r.t)+' · '+r.c.toLocaleString()+'원</span></h2>'
- +'<div class="k">1개월 뒤 시장을 이길 확률</div><div class="big">'+r.p+'%</div>'
- +'<div class="sub">'+D.total.toLocaleString()+'종목 중 '+r.k.toLocaleString()+'위 (상위 '+pct+'%)</div>'
+ +'<div class="grid" style="margin-top:6px">'
+ +(r.pw==null?'':'<div><div class="k">1주 뒤 시장을 이길 확률</div><div class="big">'+r.pw+'%</div><div class="sub">'+r.kw.toLocaleString()+'위 (상위 '+Math.round(100*r.kw/D.total)+'%)</div></div>')
+ +'<div><div class="k">1개월 뒤 시장을 이길 확률</div><div class="big">'+r.p+'%</div><div class="sub">'+r.k.toLocaleString()+'위 (상위 '+pct+'%)</div></div></div>'
+ +'<div class="sub" style="margin-top:4px">분석 대상 '+D.total.toLocaleString()+'종목 기준</div>'
  +'<div class="grid" style="grid-template-columns:repeat(3,minmax(0,1fr));margin-top:12px">'+ax+'</div>'
  +'<h2 style="margin-top:16px">지금 국면에서 유리한 점</h2><div>'+chips(r.g)+'</div>'
  +'<h2 style="margin-top:12px">불리한 점</h2><div>'+chips(r.w,1)+'</div>'
  +'<details style="margin-top:14px"><summary>지표별 순위 보기 (전체 종목 중 위치, 100이 가장 높음)</summary><div class="fl">'+f+'</div></details>';}
 q.addEventListener('input',()=>{const a=find(q.value);res.innerHTML='';
- sug.innerHTML=a.map((r,i)=>'<button data-i="'+i+'">'+esc(r.n)+'<span>'+esc(r.t)+(r.in?' · '+r.p+'%':' · 분석 대상 아님')+'</span></button>').join('');
+ sug.innerHTML=a.map((r,i)=>'<button data-i="'+i+'">'+esc(r.n)+'<span>'+esc(r.t)+(r.in?' · 1주 '+(r.pw==null?'-':r.pw+'%')+' · 1개월 '+r.p+'%':' · 분석 대상 아님')+'</span></button>').join('');
  sug.querySelectorAll('button').forEach(b=>b.onclick=()=>show(a[+b.dataset.i]));});
 q.addEventListener('keydown',e=>{if(e.key==='Enter'){const a=find(q.value);if(a.length)show(a[0]);}});
 }
@@ -117,7 +123,9 @@ def mini(v):
 
 
 def sc(v):
-    v = 0 if v is None or np.isnan(v) else v
+    if v is None or pd.isna(v):
+        return '<span class="sc" style="background:#f3f4f6;color:#9ca3af">-</span>'
+
     return f'<span class="sc" style="background:rgba(79,70,229,{0.08 + 0.6 * v / 100:.2f});color:{"#fff" if v > 60 else "#1d2330"}">{v:.0f}</span>'
 
 
@@ -131,6 +139,7 @@ def search_data(res, names):
     now = res["now"].sort_values("prob", ascending=False).reset_index(drop=True)
     ic = res["ic"]
     feats = FUND + TECH + FLOW
+    wk = now["prob_w"].rank(ascending=False, method="first") if "prob_w" in now else None
     rows = []
     for i, r in now.iterrows():
         # 닮은 과거 시기에 통한 방향으로 본 지표별 점수 (0~100, 높을수록 유리)
@@ -145,6 +154,7 @@ def search_data(res, names):
         rows.append({
             "t": r["ticker"], "n": names.get(r["ticker"], r["ticker"]), "c": round(float(r["close"])),
             "p": round(float(r["prob"]) * 100, 1), "k": i + 1,
+            "pw": None if wk is None else round(float(r["prob_w"]) * 100, 1), "kw": None if wk is None else int(wk[i]),
             "a": [None if pd.isna(r[x]) else round(float(r[x])) for x in ("기본", "기술", "수급심리")],
             "g": strong, "w": weak,
             "f": [None if pd.isna(r[c]) else round(100 * float(r[c])) for c in feats],
@@ -154,10 +164,9 @@ def search_data(res, names):
     return {"rows": rows, "others": others, "total": len(rows), "fn": [NAMES[c] for c in feats]}
 
 
-def build_page(res, wf, names, mkt_w, past_checks, progress=100.0, demo=False):
+def build_page(res, wf, names, mkt_w, past_checks, progress=100.0, demo=False, wfw=None):
     now = res["now"].copy()
     now["이름"] = now["ticker"].map(names).fillna(now["ticker"])
-    top = now.nlargest(TOP_N, "prob")
     d = res["date"]
     dd = f"{d[:4]}.{d[4:6]}.{d[6:]}"
     row = mkt_w.loc[d].to_dict()
@@ -174,29 +183,37 @@ def build_page(res, wf, names, mkt_w, past_checks, progress=100.0, demo=False):
 
     imp = "".join(f"<tr><td>{k}</td><td>{mini(v)}%</td></tr>" for k, v in res["axis_imp"].items())
 
-    rows = ""
-    for i, (_, r) in enumerate(top.iterrows(), 1):
-        rows += (f"<tr><td>{i}</td><td class='nm'><b>{html.escape(str(r['이름']))}</b><br>"
-                 f"<span class='code'>{r['ticker']} · {r['close']:,.0f}원</span></td>"
-                 f"<td><b>{r['prob'] * 100:.0f}%</b></td>"
-                 f"<td>{sc(r['기본'])}</td><td>{sc(r['기술'])}</td><td>{sc(r['수급심리'])}</td></tr>")
+    def top_rows(col):
+        out = ""
+        for i, (_, r) in enumerate(now.nlargest(TOP_N, col).iterrows(), 1):
+            out += (f"<tr><td>{i}</td><td class='nm'><b>{html.escape(str(r['이름']))}</b><br>"
+                    f"<span class='code'>{r['ticker']} · {r['close']:,.0f}원</span></td>"
+                    f"<td><b>{r[col] * 100:.0f}%</b></td>"
+                    f"<td>{sc(r['기본'])}</td><td>{sc(r['기술'])}</td><td>{sc(r['수급심리'])}</td></tr>")
+        return out
+    rows_m = top_rows("prob")
+    rows_w = top_rows("prob_w") if "prob_w" in now else ""
 
-    wf_rows = ""
-    if len(wf):
-        for _, r in wf.iterrows():
-            wf_rows += (f"<tr><td>{r['연도']}</td><td>{r['구분력']:.2f}</td><td>{r['상위10%_시장이긴비율'] * 100:.0f}%</td>"
-                        f"<td class='{cls(r['상위10%_월평균초과'])}'>{fmt_pct(r['상위10%_월평균초과'])}</td>"
-                        f"<td class='{cls(r['상위30_연수익'])}'>{fmt_pct(r['상위30_연수익'], 0)}</td>"
-                        f"<td class='{cls(r['전체평균_연수익'])}'>{fmt_pct(r['전체평균_연수익'], 0)}</td>"
-                        f"<td class='{cls(r['코스피_연수익'])}'>{fmt_pct(r['코스피_연수익'], 0)}</td></tr>")
-        avg_auc = wf["구분력"].mean()
-        avg_hit = wf["상위10%_시장이긴비율"].mean()
-        beat = (wf["상위30_연수익"] > wf["전체평균_연수익"]).sum()
-        wf_sum = (f"<p class='sub'>평균 구분력 {avg_auc:.2f} (0.5면 동전 던지기 수준), "
-                  f"상위 10% 종목이 시장을 이긴 비율 평균 {avg_hit * 100:.0f}%, "
-                  f"{len(wf)}년 중 {beat}년 전체 종목 평균보다 나았음 (수수료·세금 0.3% 반영)</p>")
-    else:
-        wf_sum = "<p class='sub'>검증할 만큼 자료가 쌓이면 표시됩니다.</p>"
+    def wf_block(w, per, every):
+        if w is None or not len(w):
+            return "<p class='sub'>검증할 만큼 자료가 쌓이면 표시됩니다.</p>"
+        ex = "상위10%_평균초과" if "상위10%_평균초과" in w else "상위10%_월평균초과"
+        rws = ""
+        for _, r in w.iterrows():
+            rws += (f"<tr><td>{r['연도']}</td><td>{r['구분력']:.2f}</td><td>{r['상위10%_시장이긴비율'] * 100:.0f}%</td>"
+                    f"<td class='{cls(r[ex])}'>{fmt_pct(r[ex])}</td>"
+                    f"<td class='{cls(r['상위30_연수익'])}'>{fmt_pct(r['상위30_연수익'], 0)}</td>"
+                    f"<td class='{cls(r['전체평균_연수익'])}'>{fmt_pct(r['전체평균_연수익'], 0)}</td>"
+                    f"<td class='{cls(r['코스피_연수익'])}'>{fmt_pct(r['코스피_연수익'], 0)}</td></tr>")
+        beat = (w["상위30_연수익"] > w["전체평균_연수익"]).sum()
+        return (f"<p class='sub'>평균 구분력 {w['구분력'].mean():.2f} (0.5면 동전 던지기 수준), "
+                f"상위 10% 종목이 시장을 이긴 비율 평균 {w['상위10%_시장이긴비율'].mean() * 100:.0f}%, "
+                f"{len(w)}년 중 {beat}년 전체 종목 평균보다 나았음. {every} 상위 30종목으로 갈아탔을 때의 한 해 누적 수익이며, "
+                f"갈아탈 때마다 수수료·세금 0.3%를 뺐습니다.</p>"
+                f"<div class='scroll'><table><tr><th>연도</th><th>구분력</th><th>승률</th><th>{per}초과</th><th>상위30</th>"
+                f"<th>전체평균</th><th>코스피</th></tr>{rws}</table></div>")
+    wf_m = wf_block(wf, "월", "4주마다")
+    wf_w = wf_block(wfw, "주", "매주")
 
     pc = ""
     if past_checks:
@@ -223,7 +240,7 @@ def build_page(res, wf, names, mkt_w, past_checks, progress=100.0, demo=False):
     return f"""<!DOCTYPE html><html lang="ko"><head><meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1"><title>주가 방향 예측</title><style>{CSS}</style></head>
 <body><main>
-<h1>주가 방향 예측</h1><div class="sub">기준일 {dd} · 1개월(20거래일) 뒤 예측 · 갱신 {updated}</div>
+<h1>주가 방향 예측</h1><div class="sub">기준일 {dd} · 1주·1개월 뒤 예측 · 갱신 {updated}</div>
 {note}
 <div class="card"><h2>지금 시장</h2>
 <div class="grid">
@@ -253,16 +270,20 @@ def build_page(res, wf, names, mkt_w, past_checks, progress=100.0, demo=False):
 <div id="sug"></div><div id="res"></div></div>
 
 <div class="card"><h2>시장을 이길 확률 상위 {TOP_N}종목</h2>
-<p class="sub">확률은 1개월 뒤 수익률이 분석 대상 종목의 중간값보다 높을 가능성입니다. 축별 점수는 닮은 과거 시기에 통했던 방향으로 매긴 0~100점입니다.</p>
-<div class="scroll"><table><tr><th>순위</th><th class="nm">종목</th><th>확률</th><th>기본</th><th>기술</th><th>수급심리</th></tr>{rows}</table></div></div>
+<div class="tabs"><input type="radio" name="tp" id="tw"><label for="tw">1주 (단기)</label><input type="radio" name="tp" id="tm" checked><label for="tm">1개월</label>
+<div class="pane pw"><p class="sub">확률은 1주(5거래일) 뒤 수익률이 분석 대상 종목의 중간값보다 높을 가능성입니다. 단기 예측은 흔들림이 커서 1개월보다 맞히기 어렵습니다.</p>
+<div class="scroll"><table><tr><th>순위</th><th class="nm">종목</th><th>확률</th><th>기본</th><th>기술</th><th>수급심리</th></tr>{rows_w}</table></div></div>
+<div class="pane pm"><p class="sub">확률은 1개월(20거래일) 뒤 수익률이 분석 대상 종목의 중간값보다 높을 가능성입니다. 축별 점수는 닮은 과거 시기에 통했던 방향으로 매긴 0~100점입니다.</p>
+<div class="scroll"><table><tr><th>순위</th><th class="nm">종목</th><th>확률</th><th>기본</th><th>기술</th><th>수급심리</th></tr>{rows_m}</table></div></div></div></div>
 
 <div class="card"><h2>예측 모델이 판단에 쓴 비중</h2><table>{imp}</table></div>
 
 <div class="card"><h2>지난 예측 확인</h2>{pc}</div>
 
 <div class="card"><h2>10년 역추적 검증</h2>
-<p class="sub">해마다 그 이전 자료로만 학습하고 그 해를 맞혀 본 결과입니다(미래 정보 사용 없음). 승률·월초과는 확률 상위 10% 종목 기준, 상위30·전체평균·코스피는 4주마다 갈아탔을 때의 한 해 누적 수익입니다.</p>{wf_sum}
-<div class="scroll"><table><tr><th>연도</th><th>구분력</th><th>승률</th><th>월초과</th><th>상위30</th><th>전체평균</th><th>코스피</th></tr>{wf_rows}</table></div></div>
+<p class="sub">해마다 그 이전 자료로만 학습하고 그 해를 맞혀 본 결과입니다(미래 정보 사용 없음).</p>
+<div class="tabs"><input type="radio" name="vp" id="vw"><label for="vw">1주 (단기)</label><input type="radio" name="vp" id="vm" checked><label for="vm">1개월</label>
+<div class="pane pw">{wf_w}</div><div class="pane pm">{wf_m}</div></div></div>
 
 <p class="warn">이 화면은 과거 자료의 통계로 만든 참고 자료이며 투자 권유가 아닙니다. 갑작스러운 사건은 예측할 수 없고, 과거에 통한 조건이 앞으로도 통한다는 보장은 없습니다. 투자 판단과 책임은 본인에게 있습니다.</p>
 </main>

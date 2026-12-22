@@ -83,6 +83,7 @@ def build():
 
     # 정답: 20거래일 뒤 수익률 (상장폐지 등으로 자료가 끊기면 마지막 가격 사용)
     fwd = adj.ffill(limit=HORIZON).shift(-HORIZON) / adj - 1
+    fwd_w = adj.ffill(limit=5).shift(-5) / adj - 1   # 1주(5거래일) 뒤
 
     # ---------- 시장 심리 (일별) ----------
     elig_d = trading & (val20 >= MIN_VALUE_20D) & (close >= MIN_PRICE)
@@ -124,7 +125,7 @@ def build():
     wdates = sorted(set(weekly["date"]) & set(close.index))
     stack = lambda df, name: df.loc[wdates].stack(future_stack=True).rename(name)  # noqa: E731
     parts = [stack(v, n) for n, v in tech.items()]
-    parts += [stack(close, "close"), stack(val20, "val20"), stack(fwd, "fwd"),
+    parts += [stack(close, "close"), stack(val20, "val20"), stack(fwd, "fwd"), stack(fwd_w, "fwd_w"),
               stack(trading, "trading"), stack(value.rolling(5, min_periods=4).sum(), "val5sum")]
     panel = pd.concat(parts, axis=1)
     panel.index.names = ["date", "ticker"]
@@ -169,12 +170,14 @@ def build():
 
     p["excess"] = p["fwd"] - p.groupby("date")["fwd"].transform("median")
     p["label"] = (p["excess"] > 0).astype(float).where(p["fwd"].notna())
+    p["excess_w"] = p["fwd_w"] - p.groupby("date")["fwd_w"].transform("median")
+    p["label_w"] = (p["excess_w"] > 0).astype(float).where(p["fwd_w"].notna())
 
     mk = mkt.loc[wdates]
     p = p.merge(mk[MARKET_COLS], left_on="date", right_index=True, how="left")
     for c in MARKET_COLS:
         p[c] = pd.to_numeric(p[c], errors="coerce").astype(float)
-    keep = ["date", "ticker", "close", "mcap", "fwd", "excess", "label"] + FUND + TECH + FLOW + MARKET_COLS
+    keep = ["date", "ticker", "close", "mcap", "fwd", "excess", "label", "fwd_w", "excess_w", "label_w"] + FUND + TECH + FLOW + MARKET_COLS
     return p[keep].reset_index(drop=True), mkt, adj
 
 
