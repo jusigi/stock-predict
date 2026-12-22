@@ -1,0 +1,39 @@
+name: 매일 주가 방향 예측
+
+on:
+  schedule:
+    - cron: "40 7 * * 1-5"   # 평일 오후 4시 40분(한국 시간) — 장 마감 뒤
+  workflow_dispatch:          # 필요할 때 직접 실행 버튼
+
+permissions:
+  contents: write
+
+concurrency:
+  group: daily
+  cancel-in-progress: false
+
+jobs:
+  run:
+    runs-on: ubuntu-latest
+    timeout-minutes: 350
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: pip
+      - run: pip install -r requirements.txt
+      - name: 자료 수집과 예측
+        env:
+          KRX_ID: ${{ secrets.KRX_ID }}
+          KRX_PW: ${{ secrets.KRX_PW }}
+          TZ: Asia/Seoul
+        run: python src/run.py
+      - name: 결과 저장
+        if: always()
+        run: |
+          git config user.name "주가예측봇"
+          git config user.email "actions@users.noreply.github.com"
+          git add -A data docs
+          git commit -m "자동 갱신 $(TZ=Asia/Seoul date +%Y-%m-%d)" || echo "바뀐 것 없음"
+          git push

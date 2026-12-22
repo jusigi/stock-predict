@@ -1,0 +1,6 @@
+pykrx>=1.2.10
+finance-datareader
+pandas
+pyarrow
+lightgbm
+numpy
