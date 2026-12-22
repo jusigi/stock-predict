@@ -53,8 +53,9 @@ def main():
     redo = demo or not os.path.exists(wf_path) or pd.Timestamp.now(tz="Asia/Seoul").weekday() == 0 \
         or "--full" in sys.argv or "평균초과" not in open(wf_path, encoding="utf-8").readline().replace("월평균초과", "")
     q_path = os.path.join(config.DATA, "zones.json")
-    redo = redo or not os.path.exists(q_path)
+    redo = redo or not os.path.exists(q_path) or not os.path.exists(os.path.join(config.DATA, "oos_m.parquet"))
     zones = {}
+    preds_m = preds_w = None
     if redo:
         wf, preds_m = model.walk_forward(panel, adj, mkt["kospi"])
         wf.to_csv(wf_path, index=False)
@@ -65,6 +66,10 @@ def main():
         wfw, preds_w = model.walk_forward(model.week_view(panel), adj, mkt["kospi"], step=1, horizon=5, gap=2)
         wfw.to_csv(wfw_path, index=False)
         zones["w"] = model.zone_stats(preds_w)
+    import history
+    history.DATA = config.DATA
+    if preds_m is not None or preds_w is not None:
+        history.save_oos(preds_m, preds_w)
     if zones:
         json.dump(zones, open(q_path, "w", encoding="utf-8"), ensure_ascii=False)
     res_zones = json.load(open(q_path, encoding="utf-8")) if os.path.exists(q_path) else {}
@@ -72,25 +77,13 @@ def main():
 
     res = model.predict_latest(panel, mkt_w)
 
-    # 예측 기록 남기기, 1개월 지난 예측은 실제 결과와 비교
+    # 예측 기록 남기기 (지난 예측 확인에 쓰임)
     pred_dir = os.path.join(config.DATA, "predictions")
     os.makedirs(pred_dir, exist_ok=True)
     res["now"][["ticker", "close", "prob", "prob_w"]].to_csv(os.path.join(pred_dir, f"{res['date']}.csv"), index=False)
-    days = list(adj.index)
-    checks = []
-    for f in sorted(os.listdir(pred_dir)):
-        d = f[:8]
-        if d not in days or days.index(d) + config.HORIZON >= len(days):
-            continue
-        d2 = days[days.index(d) + config.HORIZON]
-        p = pd.read_csv(os.path.join(pred_dir, f), dtype={"ticker": str})
-        r = (adj.loc[d2] / adj.loc[d] - 1).reindex(p["ticker"]).values
-        p["ret"] = r
-        med = p["ret"].median()
-        top = p.nlargest(config.TOP_N, "prob")
-        checks.append({"date": d, "top": top["ret"].mean(), "mkt": med, "hit": (top["ret"] > med).mean()})
+    hist = history.build(adj, mkt["kospi"], names, set(res["now"]["ticker"]))
 
-    page = report.build_page(res, wf, names, mkt_w, checks, progress, demo, wfw, res_zones)
+    page = report.build_page(res, wf, names, mkt_w, hist, progress, demo, wfw, res_zones)
     report.save(page, res, names)
     print("완료:", os.path.join(config.DOCS, "index.html"))
 

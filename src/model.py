@@ -63,12 +63,19 @@ def walk_forward(panel, adj=None, kospi=None, min_train_years=3, step=4, horizon
         mdl = fit(train)
         t = test.copy()
         t["prob"] = mdl.predict(t[FEATS])
+        # 정답이 아직 없는 그 해의 최근 주도 예측만 해 둔다 (지난 예측 확인에서 '대기'로 표시)
+        pend = panel[(panel["date"].str[:4] == y) & panel["label"].isna() & (panel["date"] < panel["date"].max())]
+        if len(pend):
+            pp = pend.copy()
+            pp["prob"] = mdl.predict(pp[FEATS])
+            preds.append(pp[["date", "ticker", "prob", "fwd", "excess", "label"]])
         preds.append(t[["date", "ticker", "prob", "fwd", "excess", "label"]])
         rows.append(year_report(t, y, adj, kospi, step, horizon))
     return pd.DataFrame(rows), (pd.concat(preds) if preds else pd.DataFrame())
 
 
 def zone_stats(preds):
+    preds = preds[preds["label"].notna()]
     """확률 순위를 다섯 구간(하위 20%부터 상위 20%)으로 나눠, 과거 검증에서 각 구간 종목의 실제 성적."""
     p = preds.copy()
     p["pct"] = p.groupby("date")["prob"].rank(pct=True)

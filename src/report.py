@@ -91,6 +91,7 @@ th{color:#6b7280;font-weight:600;font-size:12px}td:first-child,th:first-child{te
 .rbb::after{content:"";position:absolute;left:50%;top:-3px;bottom:-3px;width:2px;background:#9ca3af}
 .rbb i{position:absolute;top:0;bottom:0;border-radius:5px}.bu{background:#dc2626}.bd{background:#2563eb}
 .note{font-size:12.5px;color:#92400e;background:#fffbeb;border-radius:8px;padding:8px 10px;margin:8px 0 0}
+.pd{border-bottom:1px solid #eef0f3}.pd summary{display:flex;flex-wrap:wrap;justify-content:space-between;gap:2px 10px;padding:10px 0;cursor:pointer;font-size:13.5px}
 .warn{font-size:12.5px;color:#6b7280}
 .scroll{overflow-x:auto}
 """
@@ -124,6 +125,13 @@ function reasons(r){if(!r.r||!r.r.m)return '';
   return '<div class="pane p'+k+'"><div class="k" style="margin:8px 0 4px">확률을 올린 요인 (오른쪽)</div>'+rl(r.r[k].u,1,mx)+'<div class="k" style="margin:12px 0 4px">확률을 내린 요인 (왼쪽)</div>'+rl(r.r[k].d,0,mx)+'</div>';};
  return '<h2 style="margin-top:16px">확률 판단 근거</h2><div class="tabs"><input type="radio" name="rp" id="rw"><label for="rw">1주</label><input type="radio" name="rp" id="rm" checked><label for="rm">1개월</label>'
  +blk('w')+blk('m')+'</div><p class="sub" style="margin-top:6px">수치는 각 요인이 확률을 대략 몇 %p 올리거나 내렸는지입니다. 상위·하위 몇 %는 그 지표 값이 전체 종목 중 어디쯤인지입니다.</p>';}
+function hist(t){const h=(D.h||{})[t];if(!h||!h.length)return '';
+ const c=v=>v==null?'<td class="sub">대기</td>':'<td class="'+(v>=0?'up':'dn')+'">'+(v>=0?'+':'')+v+'%</td>';
+ const row=x=>{const w=x[1],m=x[2];return '<tr><td>'+x[0].slice(4,6)+'.'+x[0].slice(6)+'</td>'
+  +(w?'<td>'+w[0]+'%<br><span class="code">'+w[1]+'위</span></td>'+c(w[2]):'<td>-</td><td>-</td>')
+  +(m?'<td>'+m[0]+'%<br><span class="code">'+m[1]+'위</span></td>'+c(m[2]):'<td>-</td><td>-</td>')+'</tr>';};
+ return '<h2 style="margin-top:16px">지난 예측 확인</h2><p class="sub">그날의 예측 확률·순위와, 1주·1개월 뒤 실제 수익률입니다. "대기"는 아직 기간이 지나지 않은 예측입니다.</p>'
+ +'<div class="scroll"><table><tr><th>예측한 날</th><th>1주 확률</th><th>1주 뒤</th><th>1개월 확률</th><th>1개월 뒤</th></tr>'+h.map(row).join('')+'</table></div>';}
 function show(r){sug.innerHTML='';q.value=r.n;
  if(!r.in){res.innerHTML='<h2 style="margin-top:14px">'+esc(r.n)+' <span class="code">'+esc(r.t)+'</span></h2><p class="sub">이번 주 분석 대상이 아닙니다. 거래대금(최근 20일 평균 5억 원), 주가(1,000원), 시가총액(300억 원) 기준에 못 미치거나 우선주·거래정지 종목은 예측하지 않습니다.</p>';return;}
  const pct=Math.round(100*r.k/D.total);
@@ -134,6 +142,7 @@ function show(r){sug.innerHTML='';q.value=r.n;
  +'<p class="sub" style="margin-top:6px">막대는 분석 대상 '+D.total.toLocaleString()+'종목 중 모델 신호가 어디쯤인지입니다. 아래 숫자는 10년 검증에서 같은 구간에 있던 종목들의 실제 성적입니다.</p><p class="note">이 자료는 과거 통계로 만든 참고용 자료이며 매수·매도 권유가 아닙니다. 투자 판단과 그 책임은 투자자 본인에게 있습니다.</p>'
  +'<div class="grid" style="grid-template-columns:repeat(3,minmax(0,1fr));margin-top:12px">'+ax+'</div>'
  +reasons(r)
+ +hist(r.t)
  +'<details style="margin-top:14px"><summary>지표별 순위 보기 (전체 종목 중 위치, 100이 가장 높음)</summary><div class="fl">'+f+'</div></details>';}
 q.addEventListener('input',()=>{const a=find(q.value);res.innerHTML='';
  sug.innerHTML=a.map((r,i)=>'<button data-i="'+i+'">'+esc(r.n)+'<span>'+esc(r.t)+(r.in?' · 1주 '+(r.pw==null?'-':r.pw+'%')+' · 1개월 '+r.p+'%':' · 분석 대상 아님')+'</span></button>').join('');
@@ -264,16 +273,32 @@ def build_page(res, wf, names, mkt_w, past_checks, progress=100.0, demo=False, w
     wf_m = wf_block(wf, "월", "4주마다")
     wf_w = wf_block(wfw, "주", "매주")
 
-    pc = ""
-    if past_checks:
-        for c in past_checks[-6:][::-1]:
-            pc += (f"<tr><td>{c['date'][:4]}.{c['date'][4:6]}.{c['date'][6:]}</td>"
-                   f"<td class='{cls(c['top'])}'>{fmt_pct(c['top'])}</td><td class='{cls(c['mkt'])}'>{fmt_pct(c['mkt'])}</td>"
-                   f"<td>{c['hit'] * 100:.0f}%</td></tr>")
-        pc = ("<table><tr><th>예측한 날</th><th>상위 30 평균</th><th>시장 중간값</th><th>시장 이긴 종목</th></tr>"
-              f"{pc}</table>")
-    else:
-        pc = "<p class='sub'>예측한 지 1개월이 지나면 실제 결과가 여기에 쌓입니다.</p>"
+    hist = past_checks or {}
+
+    def pc_block(k, label):
+        items = hist.get(k, [])
+        if not items:
+            return f"<p class='sub'>예측한 지 {label}이 지나면 실제 결과가 여기에 쌓입니다.</p>"
+        tot_hit = sum(x["hit"] for x in items) / (len(items) * TOP_N)
+        beat = sum(x["top"] > x["avg"] for x in items)
+        shown = items[:12]
+        out = (f"<p class='sub'>최근 {len(items)}번의 예측 중 {beat}번은 상위 30종목 평균이 전체 평균보다 높았고, "
+               f"30종목 중 전체 평균을 이긴 종목 비율은 {tot_hit * 100:.0f}%입니다. 날짜를 누르면 종목별 결과가 나옵니다(최근 12번 표시).</p>")
+        for x in shown:
+            d, d2 = x["d"], x["d2"]
+            rows = "".join(
+                f"<tr><td class='nm'>{html.escape(str(n))} <span class='code'>{t}</span></td><td>{p:.0f}%</td>"
+                f"<td class='{cls(r if r is not None else 0)}'>{'-' if r is None else fmt_pct(r / 100)}</td></tr>"
+                for t, n, p, r in x["list"])
+            out += (f"<details class='pd'><summary><span>{d[4:6]}.{d[6:]} → {d2[4:6]}.{d2[6:]}</span>"
+                    f"<span>상위30 <b class='{cls(x['top'])}'>{fmt_pct(x['top'] / 100)}</b> · 전체 {fmt_pct(x['avg'] / 100)}"
+                    f" · 코스피 {fmt_pct(x['kospi'] / 100)} · 이긴 종목 {x['hit']}/{TOP_N}</span></summary>"
+                    f"<div class='scroll'><table><tr><th class='nm'>종목</th><th>예측 확률</th><th>실제 수익률</th></tr>{rows}</table></div></details>")
+        return out
+    pc = ('<div class="tabs"><input type="radio" name="hp" id="hw"><label for="hw">1주</label>'
+          '<input type="radio" name="hp" id="hm" checked><label for="hm">1개월</label>'
+          f'<div class="pane pw">{pc_block("w", "1주")}</div><div class="pane pm">{pc_block("m", "1개월")}</div></div>'
+          "<p class='sub'>최근 기록이 쌓이기 전 날짜는 10년 검증 때 그 날짜 이전 자료로만 학습해 낸 예측(미래를 모르는 예측)입니다.</p>")
 
     up = res["market_up_rate"]
     note = ""
@@ -285,6 +310,7 @@ def build_page(res, wf, names, mkt_w, past_checks, progress=100.0, demo=False, w
     pin = 0 if t is None else t
     sd = search_data(res, names)
     sd["z"] = zones or {}
+    sd["h"] = hist.get("stock", {})
     sd_json = json.dumps(sd, ensure_ascii=False, separators=(",", ":")).replace("</", "<\\/")
     updated = datetime.now(KST).strftime("%Y.%m.%d %H:%M")
     return f"""<!DOCTYPE html><html lang="ko"><head><meta charset="utf-8">
@@ -330,7 +356,8 @@ def build_page(res, wf, names, mkt_w, past_checks, progress=100.0, demo=False, w
 <p class="sub">1개월 예측에서 다섯 축이 판단에 쓰인 몫입니다. 모두 더하면 100%이고, 다섯 축이 똑같다면 각각 20%입니다.</p>
 <table>{imp}</table></div>
 
-<div class="card"><h2>지난 예측 확인</h2>{pc}</div>
+<div class="card"><h2>지난 예측 확인</h2>
+<p class="sub">예측했던 날의 확률 상위 {TOP_N}종목이 1주·1개월 뒤 실제로 어떻게 됐는지입니다.</p>{pc}</div>
 
 <div class="card"><h2>10년 역추적 검증</h2>
 <p class="sub">해마다 그 이전 자료로만 학습하고 그 해를 맞혀 본 결과입니다(미래 정보 사용 없음).</p>
