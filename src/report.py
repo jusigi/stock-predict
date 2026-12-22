@@ -78,6 +78,7 @@ th{color:#6b7280;font-weight:600;font-size:12px}td:first-child,th:first-child{te
 .tabs>label{display:inline-block;padding:8px 16px;margin:0 6px 10px 0;border-radius:999px;background:#eef0f3;font-weight:600;cursor:pointer;font-size:14px}
 .tabs>input:checked+label{background:#4f46e5;color:#fff}.tabs>input:focus-visible+label{outline:2px solid #4f46e5;outline-offset:2px}
 .tabs .pane{display:none}.tabs>input:nth-of-type(1):checked~.pw,.tabs>input:nth-of-type(2):checked~.pm{display:block}
+.rr{display:flex;justify-content:space-between;gap:10px;padding:7px 0;border-bottom:1px solid #eef0f3;font-size:14px}
 .warn{font-size:12.5px;color:#6b7280}
 .scroll{overflow-x:auto}
 """
@@ -95,6 +96,12 @@ function find(v){v=norm(v);if(!v)return[];
  a.sort((x,y)=>(norm(x.n)===v||x.t===v?-1:0)-(norm(y.n)===v||y.t===v?-1:0)||(y.in-x.in)||(x.n.length-y.n.length));
  return a.slice(0,8);}
 function chips(l,neg){return l.length?l.map(x=>'<span class="chip'+(neg?' neg':'')+'">'+esc(x)+'</span>').join(''):'<span class="sub">뚜렷한 항목 없음</span>';}
+function rl(l,up){if(!l||!l.length)return '<div class="sub">뚜렷한 요인 없음</div>';
+ return l.map(x=>'<div class="rr"><span>'+esc(x[0])+(x[1]==null?'':' <span class="code">'+(x[1]<=50?'상위 '+Math.max(1,x[1]):'하위 '+Math.max(1,100-x[1]))+'%</span>')+'</span><b class="'+(up?'up':'dn')+'">'+(up?'+':'')+x[2]+'%p</b></div>').join('');}
+function reasons(r){if(!r.r||!r.r.m)return '';
+ const blk=(k,t)=>'<div class="pane p'+k+'"><div class="k" style="margin:8px 0 4px">확률을 올린 요인</div>'+rl(r.r[k].u,1)+'<div class="k" style="margin:10px 0 4px">확률을 내린 요인</div>'+rl(r.r[k].d,0)+'</div>';
+ return '<h2 style="margin-top:16px">확률 판단 근거</h2><div class="tabs"><input type="radio" name="rp" id="rw"><label for="rw">1주</label><input type="radio" name="rp" id="rm" checked><label for="rm">1개월</label>'
+ +blk('w')+blk('m')+'</div><p class="sub" style="margin-top:6px">수치는 각 요인이 확률을 대략 몇 %p 올리거나 내렸는지입니다. 상위·하위 몇 %는 그 지표 값이 전체 종목 중 어디쯤인지입니다.</p>';}
 function show(r){sug.innerHTML='';q.value=r.n;
  if(!r.in){res.innerHTML='<h2 style="margin-top:14px">'+esc(r.n)+' <span class="code">'+esc(r.t)+'</span></h2><p class="sub">이번 주 분석 대상이 아닙니다. 거래대금(최근 20일 평균 5억 원), 주가(1,000원), 시가총액(300억 원) 기준에 못 미치거나 우선주·거래정지 종목은 예측하지 않습니다.</p>';return;}
  const pct=Math.round(100*r.k/D.total);
@@ -106,8 +113,7 @@ function show(r){sug.innerHTML='';q.value=r.n;
  +'<div><div class="k">1개월 뒤 시장을 이길 확률</div><div class="big">'+r.p+'%</div><div class="sub">'+r.k.toLocaleString()+'위 (상위 '+pct+'%)</div></div></div>'
  +'<div class="sub" style="margin-top:4px">분석 대상 '+D.total.toLocaleString()+'종목 기준</div>'
  +'<div class="grid" style="grid-template-columns:repeat(3,minmax(0,1fr));margin-top:12px">'+ax+'</div>'
- +'<h2 style="margin-top:16px">지금 국면에서 유리한 점</h2><div>'+chips(r.g)+'</div>'
- +'<h2 style="margin-top:12px">불리한 점</h2><div>'+chips(r.w,1)+'</div>'
+ +reasons(r)
  +'<details style="margin-top:14px"><summary>지표별 순위 보기 (전체 종목 중 위치, 100이 가장 높음)</summary><div class="fl">'+f+'</div></details>';}
 q.addEventListener('input',()=>{const a=find(q.value);res.innerHTML='';
  sug.innerHTML=a.map((r,i)=>'<button data-i="'+i+'">'+esc(r.n)+'<span>'+esc(r.t)+(r.in?' · 1주 '+(r.pw==null?'-':r.pw+'%')+' · 1개월 '+r.p+'%':' · 분석 대상 아님')+'</span></button>').join('');
@@ -133,6 +139,24 @@ def cls(x):
     return "up" if x > 0 else "dn"
 
 
+def reasons_for(res, r, key, n=3):
+    """한 종목의 확률을 올린 요인·내린 요인 (기여도를 확률 %p로 대략 환산)."""
+    from features import REGIME, MOOD
+    c = res["contrib"][key].loc[r["ticker"]]
+    p = float(r["prob" if key == "m" else "prob_w"])
+    scale = p * (1 - p) * 100  # 로그 승산 → 확률 %p 근사
+    items = []
+    mk = c[REGIME + MOOD].sum()
+    items.append(("지금 시장 상황과의 궁합", None, mk * scale))
+    for f, v in c.drop(REGIME + MOOD).items():
+        lv = r[f]
+        items.append((NAMES[f], None if pd.isna(lv) else round(100 * (1 - lv)), v * scale))
+    up = sorted([x for x in items if x[2] > 0.3], key=lambda x: -x[2])[:n]
+    dn = sorted([x for x in items if x[2] < -0.3], key=lambda x: x[2])[:n]
+    fmt = lambda x: [x[0], x[1], round(x[2], 1)]  # noqa: E731
+    return {"u": [fmt(x) for x in up], "d": [fmt(x) for x in dn]}
+
+
 def search_data(res, names):
     """종목 검색용 자료: 분석 대상 전체 + 대상이 아닌 종목 이름."""
     from features import FUND, TECH, FLOW
@@ -149,6 +173,7 @@ def search_data(res, names):
             if pd.isna(v):
                 continue
             sc[c] = round(100 * (v if ic.get(c, 0) >= 0 else 1 - v))
+        reasons = {k: reasons_for(res, r, k) for k in ("w", "m")} if "contrib" in res else {}
         strong = [NAMES[c] for c in sorted(sc, key=lambda c: -sc[c] * abs(ic.get(c, 0)))[:3] if sc[c] >= 60]
         weak = [NAMES[c] for c in sorted(sc, key=lambda c: sc[c] * abs(ic.get(c, 0)) - abs(ic.get(c, 0)) * 100)[:3] if sc[c] <= 40]
         rows.append({
@@ -156,7 +181,7 @@ def search_data(res, names):
             "p": round(float(r["prob"]) * 100, 1), "k": i + 1,
             "pw": None if wk is None else round(float(r["prob_w"]) * 100, 1), "kw": None if wk is None else int(wk[i]),
             "a": [None if pd.isna(r[x]) else round(float(r[x])) for x in ("기본", "기술", "수급심리")],
-            "g": strong, "w": weak,
+            "g": strong, "w": weak, "r": reasons,
             "f": [None if pd.isna(r[c]) else round(100 * float(r[c])) for c in feats],
         })
     inside = set(now["ticker"])

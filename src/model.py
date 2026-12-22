@@ -160,6 +160,11 @@ def predict_latest(panel, mkt_w):
     wv = week_view(panel)
     mdl_w = fit(wv[wv["label"].notna()])
     now["prob_w"] = mdl_w.predict(now[FEATS])
+    # 종목별 판단 근거: 각 지표가 확률을 얼마나 올리고 내렸는지 (나무 모델의 기여도)
+    res_contrib = {
+        "m": pd.DataFrame(mdl.predict(now[FEATS], pred_contrib=True)[:, :-1], index=now["ticker"].values, columns=FEATS),
+        "w": pd.DataFrame(mdl_w.predict(now[FEATS], pred_contrib=True)[:, :-1], index=now["ticker"].values, columns=FEATS),
+    }
 
     sim, sim_cols = similar_periods(mkt_w, latest)
     ic = axis_strength(panel, list(sim.index)) if len(sim) else pd.Series(0, index=FUND + TECH + FLOW)
@@ -180,6 +185,6 @@ def predict_latest(panel, mkt_w):
     up_rate = (sim["kospi_fwd"] > 0).mean() if len(sim) else None
     avg = sim["kospi_fwd"].mean() if len(sim) else None
     return {
-        "date": latest, "now": now, "similar": sim, "ic": ic, "axis_imp": axis_imp,
+        "date": latest, "now": now, "contrib": res_contrib, "similar": sim, "ic": ic, "axis_imp": axis_imp,
         "temperature": temp, "market_up_rate": up_rate, "market_avg": avg,
     }
