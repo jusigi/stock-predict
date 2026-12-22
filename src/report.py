@@ -181,7 +181,11 @@ def build_page(res, wf, names, mkt_w, past_checks, progress=100.0, demo=False, w
     good = "".join(f'<span class="chip">{NAMES[c]}</span>' for c in ic.index[::-1][:5] if ic[c] > 0)
     bad = "".join(f'<span class="chip neg">{NAMES[c]}</span>' for c in ic.index[:4] if ic[c] < 0)
 
-    imp = "".join(f"<tr><td>{k}</td><td>{mini(v)}%</td></tr>" for k, v in res["axis_imp"].items())
+    mx = max(res["axis_imp"].values()) or 1
+    imp = "".join(
+        f"<tr><td>{k}</td><td style='width:55%'><span class='fb' style='display:block'><i style='width:{100 * v / mx:.0f}%'></i></span></td>"
+        f"<td><b>{v:.1f}%</b></td></tr>"
+        for k, v in sorted(res["axis_imp"].items(), key=lambda x: -x[1]))
 
     def top_rows(col):
         out = ""
@@ -276,7 +280,9 @@ def build_page(res, wf, names, mkt_w, past_checks, progress=100.0, demo=False, w
 <div class="pane pm"><p class="sub">확률은 1개월(20거래일) 뒤 수익률이 분석 대상 종목의 중간값보다 높을 가능성입니다. 축별 점수는 닮은 과거 시기에 통했던 방향으로 매긴 0~100점입니다.</p>
 <div class="scroll"><table><tr><th>순위</th><th class="nm">종목</th><th>확률</th><th>기본</th><th>기술</th><th>수급심리</th></tr>{rows_m}</table></div></div></div></div>
 
-<div class="card"><h2>예측 모델이 판단에 쓴 비중</h2><table>{imp}</table></div>
+<div class="card"><h2>예측 모델이 판단에 쓴 비중</h2>
+<p class="sub">1개월 예측에서 다섯 축이 판단에 쓰인 몫입니다. 모두 더하면 100%이고, 다섯 축이 똑같다면 각각 20%입니다.</p>
+<table>{imp}</table></div>
 
 <div class="card"><h2>지난 예측 확인</h2>{pc}</div>
 
